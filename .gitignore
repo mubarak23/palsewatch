@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.next/
+out/
+.turbo/
+coverage/
+*.tsbuildinfo
+.env
+.env.local
+.env.*.local
+.DS_Store
+playwright-report/
+test-results/
+*.log
+
+# local build spec, kept out of git
+plan.md
