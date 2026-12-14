@@ -64,10 +64,8 @@ export class AuthService {
         return this.result(user, workspace);
       } catch (err) {
         if (isUniqueViolation(err, 'UQ_users_email')) {
-          throw new ConflictException({
-            message: DUPLICATE_EMAIL_MESSAGE,
-            details: [{ field: 'email', message: DUPLICATE_EMAIL_MESSAGE }],
-          });
+          // No field details: the web app shows this one in an alert above the button (spec §10.4).
+          throw new ConflictException(DUPLICATE_EMAIL_MESSAGE);
         }
         // Random slug suffix collided: try another one.
         if (isUniqueViolation(err, 'UQ_workspaces_slug') && attempt < SLUG_ATTEMPTS) continue;

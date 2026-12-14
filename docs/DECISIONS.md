@@ -34,7 +34,7 @@ Choices the spec (`plan.md`) leaves open, recorded as they are made.
 - **Check now** (monitor details) polls the monitor every 2 s until `lastCheckedAt` changes, or for 15 s at most. Phase 5 replaces the polling with the SSE `monitor.checked` event.
 - **Monitor form** uses a form-shaped schema (`monitor-form-schema.ts`): numbers as strings, timeout in seconds, headers as key/value rows. `toMonitorPayload` converts it to `CreateMonitorInput`, validated by the shared schema on the server.
 - **Login/register `next` param** only accepts same-site relative paths (`safeNextPath`) to prevent open redirects.
-- **Auth guard (Phase 1):** a 401 from `/auth/me` redirects through the api-client. `middleware.ts` arrives in Phase 2.
+- **Auth guard (Phase 1):** a 401 from `/auth/me` redirects through the api-client. `middleware.ts` was added in Phase 2 (see below).
 
 ## Phase 2
 
@@ -63,6 +63,16 @@ Choices the spec (`plan.md`) leaves open, recorded as they are made.
 - **Query logging:** TypeORM failed-query logs include parameters (password hashes), so they're on only in development.
 - **Integration tests** boot the real `AppModule` with a fake DNS resolver (no network) and rate limiting off, except the test that checks 429. `jest.int.config.json` points `DATABASE_URL` at the `_test` database before any app code loads.
 - **Seed** data is deterministic (seeded PRNG): one check every 5 minutes for 7 days per monitor, a resolved MAJOR incident on JSONPlaceholder about 2 days ago, and an open incident on "Orders API (staging)" (`httpbin.org/status/503`, so it stays down once Phase 3 runs real checks).
+
+### Part 3: frontend on the real API
+
+- **`partial` mocking** is the default in `.env.example`. MSW registers no handlers for auth, workspace and monitor CRUD, so those pass through to the API; `mocks/handlers/pending.ts` stands in for later-phase endpoints without inventing monitor data:
+  - dashboard overview is computed from the real monitor list (24h figures for every range until Phase 4); response-time chart, recent incidents and latest checks are empty;
+  - per-monitor checks, metrics and uptime are empty; incidents list is empty;
+  - **Check now** returns 501 "Manual checks are not available yet" (shown as a toast) instead of pretending to queue a check;
+  - alerts and the public status page stay fully mocked.
+- **`middleware.ts`** only checks that the `pw_session` cookie exists on protected pages (redirect to `/login?next=...`). The API validates the token; an invalid one gets a 401 and the api-client redirects. Logged-in users aren't redirected away from `/login`, because a stale cookie would cause a redirect loop. The middleware is skipped when `NEXT_PUBLIC_API_MOCKING=enabled` (MSW can't set an httpOnly cookie). The web app assumes the default cookie name; change `SESSION_COOKIE` if `COOKIE_NAME` changes.
+- **Duplicate email (409)** has no field `details`, so the register form shows it in the alert above the button, as spec §10.4 asks.
 
 ## Open
 

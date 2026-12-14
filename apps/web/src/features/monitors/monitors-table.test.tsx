@@ -102,6 +102,61 @@ describe('MonitorsTable', () => {
     );
   });
 
+  async function openActions(name: string) {
+    const trigger = within(await rowFor(name)).getByRole('button', { name: `Actions for ${name}` });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+  }
+
+  it('resumes a paused monitor optimistically', async () => {
+    renderWithProviders(<MonitorsTable />);
+    const paused = db.current.monitors.find((m) => m.status === 'PAUSED')!;
+    await openActions(paused.name);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Resume' }));
+    expect(await within(await rowFor(paused.name)).findByText('Pending')).toBeInTheDocument();
+    expect(await screen.findByText(`${paused.name} resumed`)).toBeInTheDocument();
+  });
+
+  it('deletes after confirmation, removing the row optimistically', async () => {
+    server.use(
+      http.delete('*/api/monitors/:id', async () => {
+        await delay(100);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderWithProviders(<MonitorsTable />);
+    await openActions('Auth Service');
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete monitor' }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('link', { name: 'Open Auth Service' })).not.toBeInTheDocument(),
+    );
+    expect(await screen.findByText('Auth Service deleted')).toBeInTheDocument();
+  });
+
+  it('restores a deleted row with a toast when the delete fails', async () => {
+    server.use(
+      http.delete('*/api/monitors/:id', async () => {
+        await delay(100);
+        return HttpResponse.json(
+          { statusCode: 500, error: 'Internal Server Error', message: 'boom' },
+          { status: 500 },
+        );
+      }),
+    );
+    renderWithProviders(<MonitorsTable />);
+    await openActions('Auth Service');
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete monitor' }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('link', { name: 'Open Auth Service' })).not.toBeInTheDocument(),
+    );
+    expect(await screen.findByText('Could not delete Auth Service')).toBeInTheDocument();
+    expect(await rowFor('Auth Service')).toBeInTheDocument();
+  });
+
   it('shows an error state with a working retry', async () => {
     server.use(
       http.get(

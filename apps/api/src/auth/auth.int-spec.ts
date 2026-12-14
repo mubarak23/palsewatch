@@ -62,6 +62,7 @@ describe('POST /api/auth/register', () => {
       error: 'Conflict',
       message: 'An account with this email already exists',
     });
+    expect(res.body).not.toHaveProperty('details'); // shown as a form alert, not on a field
     // The failed transaction left no orphan workspace behind.
     expect(await t.dataSource.getRepository(Workspace).count()).toBe(1);
   });

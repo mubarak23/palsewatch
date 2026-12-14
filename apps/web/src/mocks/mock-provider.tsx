@@ -1,21 +1,25 @@
 'use client';
 
 import { type ReactNode, useEffect, useState } from 'react';
+import { API_MOCKING } from './config';
 
-const MOCKING_ENABLED = process.env.NEXT_PUBLIC_API_MOCKING === 'enabled';
+const MOCKING_ENABLED = API_MOCKING !== 'disabled';
 
 let starting: Promise<unknown> | null = null;
 
 /** Starts the MSW service worker once (safe under React strict-mode double effects). */
 function startWorker(): Promise<unknown> {
-  starting ??= import('./browser').then(({ worker }) =>
-    worker.start({ onUnhandledRequest: 'bypass', quiet: true }),
+  starting ??= import('./browser').then(({ createWorker }) =>
+    createWorker(API_MOCKING === 'partial' ? 'partial' : 'enabled').start({
+      onUnhandledRequest: 'bypass',
+      quiet: true,
+    }),
   );
   return starting;
 }
 
 /**
- * When NEXT_PUBLIC_API_MOCKING=enabled, holds rendering until the MSW worker is active so
+ * When NEXT_PUBLIC_API_MOCKING is `enabled` or `partial`, holds rendering until the MSW worker is active so
  * the first queries are intercepted. Otherwise renders children immediately.
  */
 export function MockProvider({ children }: { children: ReactNode }) {

@@ -20,17 +20,28 @@ pnpm install
 cp .env.example .env
 docker compose up -d                 # postgres:5432, redis:6379 (add --profile mail for mailpit)
 pnpm --filter api migration:run
+pnpm --filter api seed               # demo@pulsewatch.dev / Password123
 pnpm dev                             # web :3000, api :4000, worker
 ```
 
-Open http://localhost:3000. The home page calls `GET /api/health` through the Next.js rewrite and shows API, PostgreSQL and Redis status.
+Open http://localhost:3000 and log in with the demo account (or register).
+
+`NEXT_PUBLIC_API_MOCKING` controls the browser mocks (MSW):
+
+| Value      | Behaviour                                                                                                                  |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `partial`  | Default. Auth and monitor CRUD use the real API; endpoints from later phases (checks, metrics, incidents, ...) are mocked. |
+| `enabled`  | Everything mocked; no API or database needed. `?mock=empty\|error\|loading` switches states.                               |
+| `disabled` | No mocks.                                                                                                                  |
 
 ## Scripts
 
-| Command                                                               | What it does                             |
-| --------------------------------------------------------------------- | ---------------------------------------- |
-| `pnpm dev`                                                            | shared (watch) + web + api + worker      |
-| `pnpm build`                                                          | builds every package                     |
-| `pnpm lint` / `pnpm typecheck` / `pnpm test`                          | run across the workspace via turbo       |
-| `pnpm --filter api start:api` / `start:worker`                        | run the built API / worker               |
-| `pnpm --filter api migration:generate src/database/migrations/<Name>` | generate a migration from entity changes |
+| Command                                                               | What it does                                 |
+| --------------------------------------------------------------------- | -------------------------------------------- |
+| `pnpm dev`                                                            | shared (watch) + web + api + worker          |
+| `pnpm build`                                                          | builds every package                         |
+| `pnpm lint` / `pnpm typecheck` / `pnpm test`                          | run across the workspace via turbo           |
+| `pnpm test:int`                                                       | API integration tests (`<db>_test` database) |
+| `pnpm --filter api seed`                                              | (re)create the demo account and data         |
+| `pnpm --filter api start:api` / `start:worker`                        | run the built API / worker                   |
+| `pnpm --filter api migration:generate src/database/migrations/<Name>` | generate a migration from entity changes     |
