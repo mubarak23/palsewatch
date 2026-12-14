@@ -29,6 +29,13 @@ export function formatDuration(totalSeconds: number | null | undefined): string 
   return `${seconds}s`;
 }
 
+/** Monitor check interval: 30 → "30s", 60 → "1m", 3600 → "1h". */
+export function formatInterval(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
+  return `${Math.round(seconds / 3600)}h`;
+}
+
 /** "3 minutes ago". */
 export function formatRelative(date: string | Date | null | undefined): string {
   if (!date) return EMPTY;

@@ -19,6 +19,23 @@ Choices the spec (`plan.md`) leaves open, recorded as they are made.
 | 11  | ESLint 9 flat config at the repo root (typescript-eslint, Next plugin and react-hooks for `apps/web`, Prettier last). `consistent-type-imports` is off for `apps/api` because Nest DI needs runtime class imports. |                                                                                                                                                     |
 | 12  | mailpit runs only with `docker compose --profile mail up -d`.                                                                                                                                                      | Spec marks it optional.                                                                                                                             |
 
+## Phase 1
+
+- **Tailwind pinned to 4.1.x.** 4.3 needs `require(esm)` (Node ≥ 20.19); 4.1 works on every Node 20.
+- **Mock API (MSW).** `NEXT_PUBLIC_API_MOCKING=enabled` starts the service worker before the first render (`src/mocks/mock-provider.tsx`). `/api/health` and `/api/events/stream` are not mocked and pass through to the real API. Data resets on page reload.
+- **`?mock=` switch** supports `empty`, `error` and `loading` (the spec lists the first two; `loading` keeps requests pending so skeletons can be inspected). Auth endpoints ignore it so the shell still renders.
+- **Fixtures** are generated from a seeded PRNG: 30 days of checks per monitor (5-minute grid for the last 24 h, hourly before that), with incidents derived from outage windows using the real 2/2 rule, so numbers agree across endpoints.
+- **`apiFetch` uses an absolute URL** (`window.location.origin + /api/...`), so the same client works under Vitest + MSW.
+- **`/dev/ui`** is a dev-only component gallery (404 in production builds).
+- **Sparkline** is plain SVG rather than Recharts; it renders in every table row.
+- **Sidebar store** uses `skipHydration` and rehydrates after mount to avoid SSR hydration mismatches.
+- **Monitors status filter** is a row of toggle buttons (`aria-pressed`) rather than a select: one click, visible state, and easier to test.
+- **URL state:** filter, status and pagination changes `push` (back/forward restores them); typing in search uses `replace` so each keystroke doesn't add a history entry. Default values (`sort=name`, `page=1`, `range=24h`) are omitted from the URL.
+- **Check now** (monitor details) polls the monitor every 2 s until `lastCheckedAt` changes, or for 15 s at most. Phase 5 replaces the polling with the SSE `monitor.checked` event.
+- **Monitor form** uses a form-shaped schema (`monitor-form-schema.ts`): numbers as strings, timeout in seconds, headers as key/value rows. `toMonitorPayload` converts it to `CreateMonitorInput`, validated by the shared schema on the server.
+- **Login/register `next` param** only accepts same-site relative paths (`safeNextPath`) to prevent open redirects.
+- **Auth guard (Phase 1):** a 401 from `/auth/me` redirects through the api-client. `middleware.ts` arrives in Phase 2.
+
 ## Open
 
 - **SSE transport** (spec §6.2): default plan is to stream through the Next.js rewrite. Revisit if the hosting platform buffers it.

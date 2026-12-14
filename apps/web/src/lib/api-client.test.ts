@@ -32,7 +32,7 @@ describe('apiFetch', () => {
     const data = await apiFetch<{ id: string }>('/monitors', { method: 'POST', body: { a: 1 } });
     expect(data).toEqual({ id: '1' });
     const [url, init] = fetchFn.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('/api/monitors');
+    expect(url).toBe(`${window.location.origin}/api/monitors`);
     expect(init.credentials).toBe('include');
     expect(init.body).toBe('{"a":1}');
   });

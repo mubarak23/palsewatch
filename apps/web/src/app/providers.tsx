@@ -6,6 +6,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ApiError, setUnauthorizedHandler } from '@/lib/api-client';
+import { MockProvider } from '@/mocks/mock-provider';
 
 function makeQueryClient(): QueryClient {
   return new QueryClient({
@@ -38,7 +39,7 @@ export function Providers({ children }: { children: ReactNode }) {
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider delayDuration={200}>
-          {children}
+          <MockProvider>{children}</MockProvider>
           <Toaster richColors closeButton position="top-right" />
         </TooltipProvider>
       </QueryClientProvider>

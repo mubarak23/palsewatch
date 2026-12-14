@@ -47,7 +47,9 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
   const { method = 'GET', body, query, signal } = options;
   const hasBody = body !== undefined;
 
-  const res = await fetch(`/api${path}${buildQueryString(query)}`, {
+  // Absolute URL so the same code works in the browser and in Node (tests with MSW).
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const res = await fetch(`${origin}/api${path}${buildQueryString(query)}`, {
     method,
     credentials: 'include',
     headers: {
