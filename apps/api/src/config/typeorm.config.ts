@@ -1,16 +1,21 @@
 import 'reflect-metadata';
-import { join } from 'node:path';
 import { DataSource, type DataSourceOptions } from 'typeorm';
+import { ENTITIES } from '../database/entities';
+import { MIGRATIONS } from '../database/migrations';
 import { type Env, getEnv } from './env';
 
-/** Shared by the Nest TypeORM module and the TypeORM CLI. Always points at compiled JS. */
-export function buildDataSourceOptions(env: Env): DataSourceOptions {
-  const dbDir = join(__dirname, '..', 'database');
+/**
+ * Shared by the Nest TypeORM module, the TypeORM CLI and the integration tests.
+ * Entities and migrations are registered as explicit class lists (not globs), so the same
+ * options work for compiled JS and for ts-jest. New migrations must be added to
+ * `database/migrations/index.ts`.
+ */
+export function buildDataSourceOptions(env: Env, url = env.DATABASE_URL): DataSourceOptions {
   return {
     type: 'postgres',
-    url: env.DATABASE_URL,
-    entities: [join(dbDir, 'entities', '*.entity.js')],
-    migrations: [join(dbDir, 'migrations', '*.js')],
+    url,
+    entities: ENTITIES,
+    migrations: MIGRATIONS,
     migrationsTableName: 'typeorm_migrations',
     // Never synchronize outside tests: schema changes go through migrations.
     synchronize: false,
