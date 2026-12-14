@@ -19,7 +19,14 @@ export function buildDataSourceOptions(env: Env, url = env.DATABASE_URL): DataSo
     migrationsTableName: 'typeorm_migrations',
     // Never synchronize outside tests: schema changes go through migrations.
     synchronize: false,
-    logging: env.NODE_ENV === 'development' ? ['error', 'warn', 'migration'] : ['error'],
+    // Failed-query logs include parameters (e.g. password hashes), so only log them locally.
+    // Elsewhere errors surface through the exception filter.
+    logging:
+      env.NODE_ENV === 'development'
+        ? ['error', 'warn', 'migration']
+        : env.NODE_ENV === 'test'
+          ? false
+          : ['warn', 'migration'],
   };
 }
 

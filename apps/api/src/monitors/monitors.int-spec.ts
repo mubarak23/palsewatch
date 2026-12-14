@@ -1,0 +1,374 @@
+import { CheckResult, IncidentStatus, MonitorStatus } from '@pulsewatch/shared';
+import { Incident, Monitor, MonitorCheck } from '../database/entities';
+import { createTestApp, registerUser, type Session, type TestApp } from '../test/app';
+import { BLOCKED_TARGET_MESSAGE } from './monitors.service';
+
+let t: TestApp;
+let ada: Session;
+
+beforeAll(async () => {
+  t = await createTestApp();
+});
+beforeEach(async () => {
+  await t.reset();
+  ada = await registerUser(t, 'Ada');
+});
+afterAll(() => t?.close());
+
+const as = (s: Session) => ({
+  get: (url: string) => t.http().get(`/api${url}`).set('Cookie', s.cookie),
+  post: (url: string, body?: object) =>
+    t.http().post(`/api${url}`).set('Cookie', s.cookie).send(body),
+  patch: (url: string, body: object) =>
+    t.http().patch(`/api${url}`).set('Cookie', s.cookie).send(body),
+  delete: (url: string) => t.http().delete(`/api${url}`).set('Cookie', s.cookie),
+});
+
+const create = (s: Session, body: Record<string, unknown> = {}) =>
+  as(s).post('/monitors', {
+    name: 'Payment API',
+    url: 'https://payments.example.com/health',
+    ...body,
+  });
+
+async function createOk(s: Session, body: Record<string, unknown> = {}) {
+  const res = await create(s, body).expect(201);
+  return res.body as { id: string } & Record<string, unknown>;
+}
+
+describe('POST /api/monitors', () => {
+  it('creates a PENDING monitor with defaults', async () => {
+    const res = await create(ada).expect(201);
+    expect(res.body).toEqual({
+      id: expect.any(String),
+      name: 'Payment API',
+      url: 'https://payments.example.com/health',
+      method: 'GET',
+      intervalSeconds: 60,
+      timeoutMs: 10000,
+      expectedStatus: 200,
+      expectedBodyContains: null,
+      headers: {},
+      alertsEnabled: true,
+      showOnStatusPage: true,
+      status: 'PENDING',
+      responseTimeMs: null,
+      httpStatus: null,
+      uptimePercentage: null,
+      lastCheckedAt: null,
+      sslExpiresAt: null,
+      openIncidentId: null,
+      createdAt: expect.any(String),
+      updatedAt: expect.any(String),
+    });
+  });
+
+  it('accepts every field (the web form payload)', async () => {
+    const res = await create(ada, {
+      method: 'HEAD',
+      intervalSeconds: 300,
+      timeoutMs: 15000,
+      expectedStatus: 204,
+      expectedBodyContains: 'ok',
+      headers: { 'X-Api-Key': 'secret' },
+      alertsEnabled: false,
+      showOnStatusPage: false,
+    }).expect(201);
+    expect(res.body).toMatchObject({
+      method: 'HEAD',
+      intervalSeconds: 300,
+      timeoutMs: 15000,
+      expectedStatus: 204,
+      expectedBodyContains: 'ok',
+      headers: { 'X-Api-Key': 'secret' },
+      alertsEnabled: false,
+      showOnStatusPage: false,
+    });
+  });
+
+  it.each([
+    [{ name: '' }, 'name'],
+    [{ url: 'not a url' }, 'url'],
+    [{ url: 'ftp://files.example.com' }, 'url'],
+    [{ intervalSeconds: 45 }, 'intervalSeconds'],
+    [{ timeoutMs: 45000 }, 'timeoutMs'],
+    [{ timeoutMs: 500 }, 'timeoutMs'],
+    [{ expectedStatus: 99 }, 'expectedStatus'],
+    [{ method: 'POST' }, 'method'],
+    [{ expectedBodyContains: 'x'.repeat(201) }, 'expectedBodyContains'],
+    [{ headers: { Host: 'evil.example.com' } }, 'headers'],
+    [{ headers: { 'Content-Length': '1' } }, 'headers'],
+    [
+      { headers: Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`X-H${i}`, 'v'])) },
+      'headers',
+    ],
+    [{ headers: { 'X-Bad': 'a\r\nInjected: 1' } }, 'headers'],
+    [{ url: `https://api.example.com/${'a'.repeat(2048)}` }, 'url'],
+  ])('rejects %j with a 400 on %s', async (body, field) => {
+    const res = await create(ada, body).expect(400);
+    expect(res.body.message).toBe('Validation failed');
+    expect(res.body.details.map((d: { field: string }) => d.field)).toContain(field);
+  });
+
+  it.each([
+    'http://127.0.0.1/health',
+    'http://localhost:8080/',
+    'http://169.254.169.254/latest/meta-data/',
+    'http://[::1]/',
+    'http://2130706433/',
+    'https://intranet.example.com/',
+    'https://api.example.com:6379/',
+    'http://user:pass@api.example.com/',
+  ])('returns 422 for the blocked target %s', async (url) => {
+    const res = await create(ada, { url }).expect(422);
+    expect(res.body).toEqual({
+      statusCode: 422,
+      error: 'Unprocessable Entity',
+      message: BLOCKED_TARGET_MESSAGE,
+      details: [{ field: 'url', message: BLOCKED_TARGET_MESSAGE }],
+    });
+    expect(await t.dataSource.getRepository(Monitor).count()).toBe(0);
+  });
+
+  it('returns 400 on the url field when the hostname does not resolve', async () => {
+    const res = await create(ada, { url: 'https://does-not-exist.example.net/' }).expect(400);
+    expect(res.body.details).toEqual([
+      { field: 'url', message: 'Could not resolve the URL hostname' },
+    ]);
+  });
+
+  it('requires auth', async () => {
+    await t
+      .http()
+      .post('/api/monitors')
+      .send({ name: 'x', url: 'https://api.example.com' })
+      .expect(401);
+  });
+});
+
+describe('GET /api/monitors', () => {
+  const names = (res: { body: { data: { name: string }[] } }) => res.body.data.map((m) => m.name);
+
+  async function seedList() {
+    const repo = t.dataSource.getRepository(Monitor);
+    const base = { workspaceId: ada.workspace.id, url: 'https://api.example.com/' };
+    const now = Date.now();
+    return repo.save([
+      {
+        ...base,
+        name: 'Payment API',
+        url: 'https://payments.example.com/health',
+        status: MonitorStatus.UP,
+        lastResponseTimeMs: 120,
+        lastCheckedAt: new Date(now - 60_000),
+      },
+      {
+        ...base,
+        name: 'auth service',
+        status: MonitorStatus.DOWN,
+        lastResponseTimeMs: 900,
+        lastCheckedAt: new Date(now - 30_000),
+      },
+      {
+        ...base,
+        name: 'Billing',
+        status: MonitorStatus.PAUSED,
+        lastResponseTimeMs: 300,
+        lastCheckedAt: new Date(now - 120_000),
+      },
+      { ...base, name: 'Search 100%_done', status: MonitorStatus.PENDING },
+    ]);
+  }
+
+  it('lists with pagination meta, sorted by name by default (case-insensitive)', async () => {
+    await seedList();
+    const res = await as(ada).get('/monitors').expect(200);
+    expect(names(res)).toEqual(['auth service', 'Billing', 'Payment API', 'Search 100%_done']);
+    expect(res.body.meta).toEqual({ page: 1, limit: 20, total: 4, totalPages: 1 });
+  });
+
+  it('paginates', async () => {
+    await seedList();
+    const res = await as(ada).get('/monitors?page=2&limit=3').expect(200);
+    expect(names(res)).toEqual(['Search 100%_done']);
+    expect(res.body.meta).toEqual({ page: 2, limit: 3, total: 4, totalPages: 2 });
+  });
+
+  it('searches name and url with ILIKE, treating % and _ literally', async () => {
+    await seedList();
+    expect(names(await as(ada).get('/monitors?search=PAYMENTS.example').expect(200))).toEqual([
+      'Payment API',
+    ]);
+    expect(names(await as(ada).get('/monitors?search=AUTH').expect(200))).toEqual(['auth service']);
+    expect(names(await as(ada).get('/monitors?search=100%25_').expect(200))).toEqual([
+      'Search 100%_done',
+    ]);
+    expect(names(await as(ada).get('/monitors?search=%25').expect(200))).toEqual([
+      'Search 100%_done',
+    ]);
+  });
+
+  it('filters by status', async () => {
+    await seedList();
+    expect(names(await as(ada).get('/monitors?status=DOWN').expect(200))).toEqual(['auth service']);
+  });
+
+  it.each([
+    ['status', ['auth service', 'Search 100%_done', 'Payment API', 'Billing']],
+    ['-status', ['Billing', 'Payment API', 'Search 100%_done', 'auth service']],
+    ['responseTimeMs', ['Payment API', 'Billing', 'auth service', 'Search 100%_done']],
+    ['-responseTimeMs', ['auth service', 'Billing', 'Payment API', 'Search 100%_done']],
+    ['-lastCheckedAt', ['auth service', 'Payment API', 'Billing', 'Search 100%_done']],
+    ['-name', ['Search 100%_done', 'Payment API', 'Billing', 'auth service']],
+  ])('sorts by %s (nulls last)', async (sort, expected) => {
+    await seedList();
+    expect(names(await as(ada).get(`/monitors?sort=${sort}`).expect(200))).toEqual(expected);
+  });
+
+  it('computes 24h uptime from checks and sorts by it', async () => {
+    const [payment, auth] = await seedList();
+    const checks = t.dataSource.getRepository(MonitorCheck);
+    const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000);
+    const check = (monitorId: string, result: CheckResult, minutesAgo: number) => ({
+      monitorId,
+      result,
+      responseTimeMs: 100,
+      checkedAt: at(minutesAgo),
+    });
+    await checks.save([
+      // Payment: 3/4 successful in the window; an old failure outside it is ignored.
+      check(payment!.id, CheckResult.SUCCESS, 1),
+      check(payment!.id, CheckResult.SUCCESS, 2),
+      check(payment!.id, CheckResult.SUCCESS, 3),
+      check(payment!.id, CheckResult.FAILURE, 4),
+      check(payment!.id, CheckResult.FAILURE, 25 * 60),
+      // Auth: 1/3.
+      check(auth!.id, CheckResult.SUCCESS, 1),
+      check(auth!.id, CheckResult.FAILURE, 2),
+      check(auth!.id, CheckResult.FAILURE, 3),
+    ]);
+
+    const res = await as(ada).get('/monitors?sort=-uptime24h').expect(200);
+    expect(
+      res.body.data.map((m: { name: string; uptimePercentage: number | null }) => [
+        m.name,
+        m.uptimePercentage,
+      ]),
+    ).toEqual([
+      ['Payment API', 75],
+      ['auth service', 33.33],
+      ['Billing', null],
+      ['Search 100%_done', null],
+    ]);
+  });
+
+  it('includes the open incident id', async () => {
+    const [payment] = await seedList();
+    const incident = await t.dataSource.getRepository(Incident).save({
+      monitorId: payment!.id,
+      workspaceId: ada.workspace.id,
+      title: 'Payment API is down',
+      status: IncidentStatus.OPEN,
+      cause: 'Expected 200, got 503',
+      startedAt: new Date(),
+    });
+    const res = await as(ada).get(`/monitors/${payment!.id}`).expect(200);
+    expect(res.body.openIncidentId).toBe(incident.id);
+  });
+
+  it.each(['sort=bogus', 'status=BROKEN', 'limit=101', 'page=0', 'limit=abc'])(
+    'rejects ?%s',
+    async (qs) => {
+      await as(ada).get(`/monitors?${qs}`).expect(400);
+    },
+  );
+});
+
+describe('GET/PATCH/DELETE /api/monitors/:id', () => {
+  it('gets, updates and deletes a monitor', async () => {
+    const { id } = await createOk(ada);
+    await as(ada).get(`/monitors/${id}`).expect(200);
+
+    const updated = await as(ada)
+      .patch(`/monitors/${id}`, {
+        name: 'Payments v2',
+        intervalSeconds: 600,
+        expectedBodyContains: '',
+        headers: { Accept: 'application/json' },
+      })
+      .expect(200);
+    expect(updated.body).toMatchObject({
+      id,
+      name: 'Payments v2',
+      intervalSeconds: 600,
+      url: 'https://payments.example.com/health',
+      expectedBodyContains: null,
+      headers: { Accept: 'application/json' },
+    });
+
+    await as(ada).delete(`/monitors/${id}`).expect(204);
+    await as(ada).get(`/monitors/${id}`).expect(404);
+  });
+
+  it('re-checks the URL on update', async () => {
+    const { id } = await createOk(ada);
+    await as(ada).patch(`/monitors/${id}`, { url: 'http://10.0.0.1/' }).expect(422);
+    await as(ada).patch(`/monitors/${id}`, { url: 'https://api.example.com/v2' }).expect(200);
+  });
+
+  it('validates partial updates', async () => {
+    const { id } = await createOk(ada);
+    await as(ada).patch(`/monitors/${id}`, { timeoutMs: 0 }).expect(400);
+    await as(ada).patch(`/monitors/${id}`, { status: 'UP' }).expect(400); // not writable
+  });
+
+  it('returns 404 for unknown and malformed ids', async () => {
+    await as(ada).get('/monitors/7b0d7a52-1f3c-4a8e-9a55-111111111111').expect(404);
+    await as(ada).get('/monitors/not-a-uuid').expect(404);
+  });
+});
+
+describe('pause and resume', () => {
+  it('pause sets PAUSED and resets streaks; resume sets PENDING', async () => {
+    const { id } = await createOk(ada);
+    await t.dataSource
+      .getRepository(Monitor)
+      .update(id, { status: MonitorStatus.DOWN, consecutiveFailures: 3 });
+
+    const paused = await as(ada).post(`/monitors/${id}/pause`).expect(200);
+    expect(paused.body.status).toBe('PAUSED');
+    const entity = await t.dataSource.getRepository(Monitor).findOneByOrFail({ id });
+    expect(entity.consecutiveFailures).toBe(0);
+
+    const resumed = await as(ada).post(`/monitors/${id}/resume`).expect(200);
+    expect(resumed.body.status).toBe('PENDING');
+  });
+
+  it('resume leaves a monitor that is not paused unchanged', async () => {
+    const { id } = await createOk(ada);
+    await t.dataSource.getRepository(Monitor).update(id, { status: MonitorStatus.UP });
+    const res = await as(ada).post(`/monitors/${id}/resume`).expect(200);
+    expect(res.body.status).toBe('UP');
+  });
+});
+
+describe('workspace isolation', () => {
+  it("another user can't list, read, change, pause or delete someone else's monitors (404)", async () => {
+    const { id } = await createOk(ada);
+    const eve = await registerUser(t, 'Eve');
+
+    const list = await as(eve).get('/monitors').expect(200);
+    expect(list.body.data).toEqual([]);
+    expect(list.body.meta.total).toBe(0);
+
+    await as(eve).get(`/monitors/${id}`).expect(404);
+    await as(eve).patch(`/monitors/${id}`, { name: 'pwned' }).expect(404);
+    await as(eve).post(`/monitors/${id}/pause`).expect(404);
+    await as(eve).post(`/monitors/${id}/resume`).expect(404);
+    await as(eve).delete(`/monitors/${id}`).expect(404);
+
+    // Ada's monitor is untouched.
+    const own = await as(ada).get(`/monitors/${id}`).expect(200);
+    expect(own.body).toMatchObject({ name: 'Payment API', status: 'PENDING' });
+  });
+});

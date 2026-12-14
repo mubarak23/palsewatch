@@ -3,6 +3,7 @@ import type { HealthResponse } from '@pulsewatch/shared';
 import type { Response } from 'express';
 import Redis from 'ioredis';
 import { DataSource } from 'typeorm';
+import { SkipThrottle } from '@nestjs/throttler';
 import { Public } from '../common/decorators/public.decorator';
 import { withTimeout } from '../common/utils/with-timeout';
 import { REDIS } from '../redis/redis.module';
@@ -17,6 +18,7 @@ export class HealthController {
   ) {}
 
   @Public()
+  @SkipThrottle() // polled by load balancers and uptime probes
   @Get()
   async check(@Res({ passthrough: true }) res: Response): Promise<HealthResponse> {
     const [db, redis] = await Promise.all([

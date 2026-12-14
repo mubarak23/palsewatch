@@ -46,6 +46,24 @@ Choices the spec (`plan.md`) leaves open, recorded as they are made.
 - **Integration tests** (`pnpm --filter api test:int`, files `*.int-spec.ts`) run against `<DATABASE_URL db>_test` on the same Postgres server, created on demand; `TEST_DATABASE_URL` overrides it. The helper refuses any database whose name doesn't end in `_test`, and each suite starts from an empty schema. CI can point `TEST_DATABASE_URL` at a service container.
 - **Browser mocking during Phases 2–5:** `NEXT_PUBLIC_API_MOCKING=partial` (Part 3) sends implemented endpoints (auth, monitor CRUD) to the real API and keeps MSW for endpoints that arrive in later phases (dashboard, checks, metrics, incidents, alerts). `enabled` mocks everything; `disabled` mocks nothing.
 
+### Part 2: auth and monitors API
+
+- **Validation:** API DTOs use class-validator (spec §2) and take their limits and enums (`MONITOR_LIMITS`, `MONITOR_INTERVALS`, `FORBIDDEN_MONITOR_HEADERS`, ...) from `@pulsewatch/shared`, so values aren't duplicated. The web app keeps validating with the shared Zod schemas.
+- **URL syntax** is checked with the WHATWG `URL` parser (same as the SSRF guard), not validator.js `isURL`, so numeric hosts like `http://2130706433/` reach the guard and get a 422 instead of a 400.
+- **Auth guard** is a small custom `JwtAuthGuard` over `@nestjs/jwt` (no Passport). Tokens are HS256 with `{ sub, workspaceId }`; the cookie's `maxAge` matches `JWT_EXPIRES_IN`, which now must look like `30m`/`12h`/`7d`. Sessions are stateless: `GET /auth/me` returns 401 if the user was deleted, other routes trust the token until it expires. Changing the password does not revoke other sessions (post-MVP).
+- **Login** verifies against a dummy argon2 hash when the email is unknown, so response time doesn't reveal which emails have accounts. Both cases return the same 401 message.
+- **Rate limits:** 10/min on register, login, logout and `PATCH /auth/me`; `GET /auth/me` only has the global 300/min because the web app calls it on every load. Tracked by user id when logged in, else client IP. `/api/health` is not throttled.
+- **SSRF pre-check** (`monitoring/safe-http/guard.ts`) uses an allow-list: an address must be ipaddr.js range `unicast` (after unwrapping IPv4-mapped IPv6). That blocks every range in spec §8.1 plus 6to4, Teredo and NAT64. Hostname rules apply before DNS.
+  - With `ALLOW_PRIVATE_TARGETS=true`, private ranges are allowed but **cloud metadata addresses** (`169.254.169.254`, `100.100.100.200`, `fd00:ec2::254`) and the blocked hostnames stay blocked.
+  - A host that doesn't resolve is a **400** on `url` ("Could not resolve the URL hostname"), not a 422.
+- **Monitor ids** that aren't UUIDs return 404 (same as unknown or another workspace's).
+- **List sorting:** `status` ascending puts the most urgent first (DOWN, PENDING, UP, PAUSED), matching the web mocks; `name` is case-insensitive; nulls sort last in both directions; ties break on name.
+- **Resume** only changes a PAUSED monitor (to PENDING); otherwise it returns the monitor unchanged.
+- **`expectedBodyContains: ""`** is stored as null.
+- **Query logging:** TypeORM failed-query logs include parameters (password hashes), so they're on only in development.
+- **Integration tests** boot the real `AppModule` with a fake DNS resolver (no network) and rate limiting off, except the test that checks 429. `jest.int.config.json` points `DATABASE_URL` at the `_test` database before any app code loads.
+- **Seed** data is deterministic (seeded PRNG): one check every 5 minutes for 7 days per monitor, a resolved MAJOR incident on JSONPlaceholder about 2 days ago, and an open incident on "Orders API (staging)" (`httpbin.org/status/503`, so it stays down once Phase 3 runs real checks).
+
 ## Open
 
 - **SSE transport** (spec §6.2): default plan is to stream through the Next.js rewrite. Revisit if the hosting platform buffers it.

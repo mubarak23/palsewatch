@@ -20,7 +20,10 @@ export const envSchema = z
 
     API_PORT: int(1, 4000),
     JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
-    JWT_EXPIRES_IN: z.string().default('7d'),
+    JWT_EXPIRES_IN: z
+      .string()
+      .regex(/^\d+[smhd]$/, 'JWT_EXPIRES_IN must look like 30m, 12h or 7d')
+      .default('7d'),
     COOKIE_NAME: z.string().min(1).default('pw_session'),
     COOKIE_SECURE: bool,
     WEB_ORIGIN: z.string().url().default('http://localhost:3000'),

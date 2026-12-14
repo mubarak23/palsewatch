@@ -1,14 +1,34 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { AuthModule } from './auth/auth.module';
+import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { createLoggerModule } from './common/logger.module';
+import { AppThrottlerGuard, AppThrottlerModule } from './common/throttle/throttle';
 import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './health/health.module';
+import { MonitorsModule } from './monitors/monitors.module';
 import { RedisModule } from './redis/redis.module';
+import { WorkspacesModule } from './workspaces/workspaces.module';
 
 /**
  * HTTP API (REST + SSE). Produces jobs; never registers queue processors.
- * Feature modules (auth, monitors, incidents, ...) are added per phase.
+ * Feature modules (incidents, dashboard, alerts, ...) are added per phase.
  */
 @Module({
-  imports: [createLoggerModule(), DatabaseModule, RedisModule, HealthModule],
+  imports: [
+    createLoggerModule(),
+    DatabaseModule,
+    RedisModule,
+    AppThrottlerModule,
+    HealthModule,
+    AuthModule,
+    WorkspacesModule,
+    MonitorsModule,
+  ],
+  providers: [
+    // Order matters: authenticate first so the throttler can track by user id.
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: AppThrottlerGuard },
+  ],
 })
 export class AppModule {}
