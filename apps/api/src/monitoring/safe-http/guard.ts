@@ -43,6 +43,8 @@ export interface CheckTargetOptions {
   /** ALLOW_PRIVATE_TARGETS: skip private-range checks (metadata endpoints stay blocked). */
   allowPrivate: boolean;
   resolve?: ResolveHost;
+  /** Test seam: ports to allow instead of ALLOWED_PORTS (local test servers use random ports). */
+  allowedPorts?: ReadonlySet<string>;
 }
 
 export interface CheckedTarget {
@@ -53,7 +55,7 @@ export interface CheckedTarget {
 
 export async function checkTarget(
   rawUrl: string,
-  { allowPrivate, resolve = resolveWithDns }: CheckTargetOptions,
+  { allowPrivate, resolve = resolveWithDns, allowedPorts = ALLOWED_PORTS }: CheckTargetOptions,
 ): Promise<CheckedTarget> {
   let url: URL;
   try {
@@ -69,7 +71,7 @@ export async function checkTarget(
   if (url.username || url.password) throw new BlockedTargetError('URL contains credentials');
 
   // Rule 2: standard ports only. (URL drops default ports, so 80/443 show up as ''.)
-  if (!ALLOWED_PORTS.has(url.port)) throw new BlockedTargetError(`port ${url.port} is not allowed`);
+  if (!allowedPorts.has(url.port)) throw new BlockedTargetError(`port ${url.port} is not allowed`);
 
   // WHATWG URL parsing already normalizes decimal/octal/hex/short IPv4 forms to dotted quads.
   const hostname = url.hostname

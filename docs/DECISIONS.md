@@ -74,6 +74,22 @@ Choices the spec (`plan.md`) leaves open, recorded as they are made.
 - **`middleware.ts`** only checks that the `pw_session` cookie exists on protected pages (redirect to `/login?next=...`). The API validates the token; an invalid one gets a 401 and the api-client redirects. Logged-in users aren't redirected away from `/login`, because a stale cookie would cause a redirect loop. The middleware is skipped when `NEXT_PUBLIC_API_MOCKING=enabled` (MSW can't set an httpOnly cookie). The web app assumes the default cookie name; change `SESSION_COOKIE` if `COOKIE_NAME` changes.
 - **Duplicate email (409)** has no field `details`, so the register form shows it in the alert above the button, as spec §10.4 asks.
 
+## Phase 3
+
+Agreed before starting: the incident-engine stub flips DOWN/UP only after `INCIDENT_FAILURE_THRESHOLD` / `INCIDENT_RECOVERY_THRESHOLD` consecutive results (no incidents yet); check-now job ids include a 5-second bucket (§7.2, not the fixed id in §6.3), with `-` instead of `:` if BullMQ rejects colons; the processor re-checks PAUSED/deleted inside its locked transaction and never moves `last_checked_at` backwards; queues are registered with `@nestjs/bullmq`.
+
+### Part 1: safe HTTP client
+
+- **`undici` 6** (`request` + a per-check `Agent`), not global `fetch`: it gives the connect-level `lookup` needed to pin the IP. The Agent's `lookup` always answers with the first guard-validated address, while the URL keeps the hostname, so SNI, certificate checks and the Host header still use the real name (verified live against example.com, github.com and badssl.com).
+- **Every hop** (first URL and each `Location`) goes through the guard, so redirects to private/metadata addresses or non-http protocols end the check with `BLOCKED_TARGET`. `303` switches to GET; other redirects keep the method. When `expectedStatus` is 3xx nothing is followed.
+- **Timeout** (`AbortSignal.timeout(timeoutMs)`) covers the guard's DNS lookup, every hop and the body read. `responseTimeMs` is the time to the final response's headers (redirects included, body excluded); on errors it's the time until the failure.
+- **Body** is read only when `expectedBodyContains` is set or the status was wrong (for the snippet), never for HEAD; reading stops at `CHECK_MAX_BODY_BYTES`. Body matching is a case-sensitive substring of that prefix.
+- **Headers:** `User-Agent: PulseWatch/1.0 (+https://pulsewatch.dev)` and `Accept: */*` by default; user headers are merged and may override those two, but Host and Content-Length are always dropped.
+- **Diagnostics** (failures only): resolved IP, redirect chain, a small whitelist of response headers, and up to 1 KB of body. Error messages are capped at 500 characters.
+- **The client never throws**: guard rejections, DNS, TLS, connection and timeout errors all become a `CheckOutcome`. Errors are classified by `code`, looking through undici's `UND_ERR_SOCKET` wrapper to the underlying cause.
+- **Test seams:** the client takes its guard as a function, and `checkTarget` accepts `allowedPorts`, so tests can reach a local server on a random port with a real guard (and a strict one for the redirect-to-127.0.0.1 case) without network access.
+- `SafeHttpClient` (Nest service) wires the client to `TargetGuardService` and `CHECK_MAX_REDIRECTS` / `CHECK_MAX_BODY_BYTES` for the Part 2 processor.
+
 ## Open
 
 - **SSE transport** (spec §6.2): default plan is to stream through the Next.js rewrite. Revisit if the hosting platform buffers it.
