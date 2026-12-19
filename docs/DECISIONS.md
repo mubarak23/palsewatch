@@ -102,6 +102,18 @@ Agreed before starting: the incident-engine stub flips DOWN/UP only after `INCID
 - **Maintenance queue:** `reconcile-schedulers` every 10 minutes plus a one-off job at every worker boot; `purge-checks` at `0 3 * * *` **UTC**, deleting in batches of 10,000 (TODO for an hourly rollup table). Reconcile leaves correct schedulers untouched, fixes wrong intervals, and removes schedulers of paused/deleted monitors.
 - **Worker tests** compile `WorkerModule` without starting it (processors called directly, deterministic), plus one end-to-end suite that starts real BullMQ workers (boot reconcile + check-now within seconds). The worker-side SSRF test uses the real client with a fake resolver mapping a public name to 127.0.0.1.
 
+### Part 3: checks API, frontend and acceptance
+
+- **`GET /monitors/:id/checks`** is newest first (`checked_at DESC, id DESC`, so ties are stable across pages) with the usual `page`/`limit` plus optional `result`, `from` and `to` filters. The list omits `diagnostics`; **`GET /monitors/:id/checks/:checkId`** includes them. Both 404 when the monitor isn't in the caller's workspace or an id isn't a UUID, so other workspaces' ids aren't revealed.
+- **Frontend:** the `partial` MSW mode no longer mocks check-now, the checks list or check detail; those requests now reach the real API. The UI needed no changes because it already used the Phase 2 contract.
+- **Live acceptance** (dev stack, throwaway account, removed afterwards):
+  - `https://example.com/` every 30 s: first check immediately, then one every 30 s, and the monitor goes UP.
+  - A second worker booting (and running reconcile) leaves one scheduler and one check per interval.
+  - Paused: no checks for 40 s, and check-now returns 409. Resume checks again immediately.
+  - Check-now: a new check about 0.8 s after the request.
+  - Creating `http://127.0.0.1/…` or `http://localtest.me/` returns 422.
+  - A monitor whose host resolves to loopback only after creation (URL changed in the DB) is recorded as `BLOCKED_TARGET` by the worker.
+
 ## Open
 
 - **SSE transport** (spec §6.2): default plan is to stream through the Next.js rewrite. Revisit if the hosting platform buffers it.

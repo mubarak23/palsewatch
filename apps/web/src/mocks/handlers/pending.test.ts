@@ -26,13 +26,14 @@ describe('partial mocking (NEXT_PUBLIC_API_MOCKING=partial)', () => {
     'DELETE /monitors/:id',
     'POST /monitors/:id/pause',
     'POST /monitors/:id/resume',
+    'POST /monitors/:id/check-now',
+    'GET /monitors/:id/checks',
+    'GET /monitors/:id/checks/:checkId',
   ])('passes %s through to the real API', (route) => {
     expect(partial).not.toContain(route);
   });
 
   it.each([
-    'POST /monitors/:id/check-now',
-    'GET /monitors/:id/checks',
     'GET /monitors/:id/metrics',
     'GET /monitors/:id/uptime',
     'GET /dashboard/overview',

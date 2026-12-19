@@ -14,7 +14,6 @@ import {
   api,
   average,
   dataPrelude,
-  errorResponse,
   notFound,
   paginate,
   parsePagination,
@@ -23,16 +22,14 @@ import {
 
 /**
  * `NEXT_PUBLIC_API_MOCKING=partial`: stand-ins for endpoints the API doesn't serve yet.
- * Everything not listed here (auth, workspace, monitor CRUD) goes to the real API.
+ * Everything not listed here (auth, workspace, monitor CRUD, check-now and checks) goes to
+ * the real API.
  *
  * Nothing here invents monitor data: the dashboard overview is computed from the real
  * monitors, and per-monitor checks/metrics/incidents are empty until their phase ships:
- *   Phase 3: check-now, checks          Phase 4: metrics, uptime, dashboard
+ *   Phase 4: metrics, uptime, dashboard
  *   Phase 5: incidents                  (alerts and the public status page stay fully mocked)
  */
-
-export const NOT_AVAILABLE_YET =
-  'Manual checks are not available yet (monitoring engine ships in Phase 3)';
 
 const METRICS_RANGES: MetricsRange[] = ['1h', '24h', '7d', '30d'];
 
@@ -90,16 +87,6 @@ function emptyDaily(days = 90): DailyUptime[] {
 }
 
 export const pendingHandlers = [
-  // ---------- Phase 3: checks ----------
-  http.post(api('/monitors/:id/check-now'), () => errorResponse(501, NOT_AVAILABLE_YET)),
-
-  http.get(api('/monitors/:id/checks'), async ({ request }) => {
-    const { response } = await dataPrelude(request);
-    return response ?? HttpResponse.json(emptyPage(new URL(request.url)));
-  }),
-
-  http.get(api('/monitors/:id/checks/:checkId'), () => notFound('Check')),
-
   // ---------- Phase 4: metrics and dashboard ----------
   http.get(api('/monitors/:id/metrics'), async ({ request }) => {
     const { response } = await dataPrelude(request);

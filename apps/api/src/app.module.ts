@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthModule } from './auth/auth.module';
+import { ChecksModule } from './checks/checks.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { createLoggerModule } from './common/logger.module';
 import { AppThrottlerGuard, AppThrottlerModule } from './common/throttle/throttle';
@@ -26,6 +27,7 @@ import { WorkspacesModule } from './workspaces/workspaces.module';
     AuthModule,
     WorkspacesModule,
     MonitorsModule,
+    ChecksModule,
   ],
   providers: [
     // Order matters: authenticate first so the throttler can track by user id.
