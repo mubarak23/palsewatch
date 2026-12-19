@@ -270,3 +270,7 @@ export interface PublicStatusDto {
   activeIncidents: PublicIncidentDto[];
   recentIncidents: PublicIncidentDto[];
 }
+
+/** Ranges accepted by `GET /monitors/:id/metrics` and `GET /dashboard/*` (spec §6.3, §6.5). */
+export const METRICS_RANGES = ['1h', '24h', '7d', '30d'] as const satisfies readonly MetricsRange[];
+export const DASHBOARD_RANGES = ['24h', '7d', '30d'] as const satisfies readonly DashboardRange[];

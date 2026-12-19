@@ -114,6 +114,18 @@ Agreed before starting: the incident-engine stub flips DOWN/UP only after `INCID
   - Creating `http://127.0.0.1/…` or `http://localtest.me/` returns 422.
   - A monitor whose host resolves to loopback only after creation (URL changed in the DB) is recorded as `BLOCKED_TARGET` by the worker.
 
+## Phase 4
+
+### Part 1: per-monitor metrics and uptime API
+
+- **`GET /monitors/:id/metrics?range=1h|24h|7d|30d`** (default `24h`, others 400) and **`GET /monitors/:id/uptime`**, workspace-scoped like the checks endpoints (404, including non-UUID ids). SQL lives in `checks/metrics.service.ts`; range and bucket config in `checks/ranges.ts` (reused by the dashboard in Part 2).
+- **Buckets are aligned to the Unix epoch** (`date_bin(bucket, checked_at, TIMESTAMPTZ 'epoch')`), not to `now - range` as in the spec's example, so bucket edges don't move between refetches. The window is the `range / bucket` buckets ending with the one containing now (60 × 1 min, 96 × 15 min, 84 × 2 h, 120 × 6 h), so it covers between range minus one bucket and the full range. The summary numbers use the same window, so they always agree with the series.
+- **Every bucket is returned** (`generate_series`), empty ones as `avgMs: null, maxMs: null, failures: 0`, so charts show gaps instead of joining across downtime.
+- **Latency stats (avg, min, max, p95, per-bucket avg/max) only use checks that got a response** (`http_status IS NOT NULL`). Timeouts, DNS/TLS/connection errors and blocked targets only record time-to-failure; they still count in uptime and `failures`. A 503 did respond and is included. Averages and p95 are rounded to whole ms.
+- **Uptime** = `round(100 * successes / total, 2)`, `null` without checks. `last24h/7d/30d` are rolling windows ending now (`last24h` equals `MonitorDto.uptimePercentage`). `daily` is 90 **UTC** days ending today (today partial), oldest first; days without checks are `{ uptimePercentage: null, checks: 0 }`. Retention caps real data at 30 days, so older bars stay grey until the hourly rollup exists.
+- `METRICS_RANGES` and `DASHBOARD_RANGES` are now exported from `@pulsewatch/shared`.
+- The web app's `partial` mocks still answer metrics and uptime until Part 3.
+
 ## Open
 
 - **SSE transport** (spec §6.2): default plan is to stream through the Next.js rewrite. Revisit if the hosting platform buffers it.

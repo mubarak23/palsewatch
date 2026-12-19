@@ -11,6 +11,9 @@ const uuid = (name: string, what: string) =>
     new ParseUUIDPipe({ exceptionFactory: () => new NotFoundException(`${what} not found`) }),
   );
 
+/** `:id` as a monitor UUID; anything else is a 404, like an unknown monitor. */
+export const monitorIdParam = () => uuid('id', 'Monitor');
+
 @Controller('monitors/:id/checks')
 export class ChecksController {
   constructor(private readonly checks: ChecksService) {}
@@ -18,7 +21,7 @@ export class ChecksController {
   @Get()
   list(
     @CurrentUser() user: AuthUser,
-    @uuid('id', 'Monitor') monitorId: string,
+    @monitorIdParam() monitorId: string,
     @Query() query: ChecksQueryDto,
   ): Promise<Paginated<MonitorCheckDto>> {
     return this.checks.list(user.workspaceId, monitorId, query);
@@ -27,7 +30,7 @@ export class ChecksController {
   @Get(':checkId')
   get(
     @CurrentUser() user: AuthUser,
-    @uuid('id', 'Monitor') monitorId: string,
+    @monitorIdParam() monitorId: string,
     @uuid('checkId', 'Check') checkId: string,
   ): Promise<MonitorCheckDetailDto> {
     return this.checks.get(user.workspaceId, monitorId, checkId);

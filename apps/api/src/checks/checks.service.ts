@@ -17,7 +17,7 @@ const toDto = (c: MonitorCheck): MonitorCheckDto => ({
   checkedAt: c.checkedAt.toISOString(),
 });
 
-/** Check history queries. Metrics SQL arrives in Phase 4. */
+/** Check history queries. Aggregates live in MetricsService. */
 @Injectable()
 export class ChecksService {
   constructor(
@@ -59,7 +59,7 @@ export class ChecksService {
   }
 
   /** 404 for unknown monitors and for another workspace's (spec §0 rule 3). */
-  private async assertMonitor(workspaceId: string, monitorId: string): Promise<void> {
+  async assertMonitor(workspaceId: string, monitorId: string): Promise<void> {
     if (!(await this.monitors.existsBy({ id: monitorId, workspaceId }))) {
       throw new NotFoundException('Monitor not found');
     }
