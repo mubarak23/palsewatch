@@ -16,6 +16,7 @@ export const INTERVAL_OPTIONS: { value: string; label: string }[] = [
   { value: '600', label: 'Every 10 minutes' },
   { value: '1800', label: 'Every 30 minutes' },
   { value: '3600', label: 'Every hour' },
+  { value: '86400', label: 'Every 24 hours' },
 ];
 
 const intInRange = (v: string, min: number, max: number) =>

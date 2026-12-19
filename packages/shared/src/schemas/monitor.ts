@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const MONITOR_INTERVALS = [30, 60, 300, 600, 1800, 3600] as const;
+export const MONITOR_INTERVALS = [30, 60, 300, 600, 1800, 3600, 86400] as const;
 export type MonitorInterval = (typeof MONITOR_INTERVALS)[number];
 
 export const MONITOR_METHODS = ['GET', 'HEAD'] as const;
