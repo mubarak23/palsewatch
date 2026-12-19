@@ -1,0 +1,124 @@
+import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { Logger } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { CheckResult, MonitorStatus } from '@pulsewatch/shared';
+import type { Job } from 'bullmq';
+import { DataSource } from 'typeorm';
+import { getEnv } from '../config/env';
+import { Monitor, MonitorCheck } from '../database/entities';
+import { MonitorSchedulerService } from '../monitors/monitor-scheduler.service';
+import { type CheckJobData, MONITOR_CHECKS_QUEUE } from '../queues/queues.constants';
+import { SafeHttpClient } from './safe-http/safe-http-client.service';
+import { IncidentEngine, type StatusChange } from './incident-engine.service';
+
+export type CheckJobResult =
+  | { outcome: 'skipped'; reason: 'missing' | 'paused' }
+  | {
+      outcome: 'recorded';
+      checkId: string;
+      result: CheckResult;
+      statusChange: StatusChange | null;
+      stale: boolean;
+    };
+
+/**
+ * `monitor-checks` processor (spec §7.3): run the check through the safe HTTP client, then
+ * in one transaction that locks the monitor row insert the check and update the monitor.
+ */
+@Processor(MONITOR_CHECKS_QUEUE, { concurrency: getEnv().WORKER_CONCURRENCY })
+export class CheckProcessor extends WorkerHost {
+  private readonly logger = new Logger(CheckProcessor.name);
+
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly http: SafeHttpClient,
+    private readonly engine: IncidentEngine,
+    private readonly scheduler: MonitorSchedulerService,
+  ) {
+    super();
+  }
+
+  async process(job: Job<CheckJobData>): Promise<CheckJobResult> {
+    const { monitorId } = job.data;
+
+    // 1. Missing or paused: drop the scheduler (a stale one survived a crash or Redis lag).
+    const monitor = await this.dataSource.getRepository(Monitor).findOneBy({ id: monitorId });
+    if (!monitor || monitor.status === MonitorStatus.PAUSED) {
+      await this.scheduler.remove(monitorId);
+      return { outcome: 'skipped', reason: monitor ? 'paused' : 'missing' };
+    }
+
+    // 2. The check itself (never throws).
+    const checkedAt = new Date();
+    const outcome = await this.http.check({
+      url: monitor.url,
+      method: monitor.method,
+      timeoutMs: monitor.timeoutMs,
+      expectedStatus: monitor.expectedStatus,
+      expectedBodyContains: monitor.expectedBodyContains,
+      headers: monitor.headers,
+    });
+
+    // 3. One transaction, monitor row locked.
+    const recorded = await this.dataSource.transaction(async (tx) => {
+      const locked = await tx
+        .getRepository(Monitor)
+        .createQueryBuilder('m')
+        .setLock('pessimistic_write')
+        .where('m.id = :id', { id: monitorId })
+        .getOne();
+      // Deleted or paused while the request was in flight: discard the result.
+      if (!locked) return { kind: 'skipped' as const, reason: 'missing' as const };
+      if (locked.status === MonitorStatus.PAUSED) {
+        return { kind: 'skipped' as const, reason: 'paused' as const };
+      }
+
+      const check = await tx.getRepository(MonitorCheck).save(
+        tx.getRepository(MonitorCheck).create({
+          monitorId,
+          result: outcome.result,
+          httpStatus: outcome.httpStatus,
+          responseTimeMs: outcome.responseTimeMs,
+          errorType: outcome.errorType,
+          errorMessage: outcome.errorMessage,
+          diagnostics:
+            outcome.result === CheckResult.FAILURE ? (outcome.diagnostics ?? null) : null,
+          checkedAt,
+        }),
+      );
+
+      // An overlapping, newer check already updated the monitor: keep the row, but don't
+      // move last_checked_at backwards or replay an old result into the streaks.
+      const stale = !!locked.lastCheckedAt && locked.lastCheckedAt > checkedAt;
+      let statusChange: StatusChange | null = null;
+      if (!stale) {
+        statusChange = this.engine.evaluate(locked, outcome.result, checkedAt);
+        locked.lastCheckedAt = checkedAt;
+        locked.lastResponseTimeMs = outcome.responseTimeMs;
+        locked.lastHttpStatus = outcome.httpStatus;
+        await tx.getRepository(Monitor).save(locked);
+      }
+      return { kind: 'recorded' as const, check, statusChange, stale };
+    });
+
+    if (recorded.kind === 'skipped') {
+      if (recorded.reason === 'missing') await this.scheduler.remove(monitorId);
+      return { outcome: 'skipped', reason: recorded.reason };
+    }
+
+    // 4. After commit. TODO(Phase 5): publish SSE events and enqueue alert notifications.
+    if (recorded.statusChange) {
+      this.logger.log(
+        { monitorId, ...recorded.statusChange },
+        `Monitor ${monitor.name} is ${recorded.statusChange.to}`,
+      );
+    }
+    return {
+      outcome: 'recorded',
+      checkId: recorded.check.id,
+      result: outcome.result,
+      statusChange: recorded.statusChange,
+      stale: recorded.stale,
+    };
+  }
+}

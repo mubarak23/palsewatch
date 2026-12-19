@@ -73,4 +73,10 @@ export class MonitorsController {
   resume(@CurrentUser() user: AuthUser, @MonitorId() id: string): Promise<MonitorDto> {
     return this.monitors.resume(user.workspaceId, id);
   }
+
+  @Post(':id/check-now')
+  @HttpCode(HttpStatus.ACCEPTED)
+  checkNow(@CurrentUser() user: AuthUser, @MonitorId() id: string): Promise<{ queued: true }> {
+    return this.monitors.checkNow(user.workspaceId, id);
+  }
 }

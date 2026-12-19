@@ -8,6 +8,7 @@ import {
 import type { DataSource } from 'typeorm';
 import { createTestDataSource } from '../test/database';
 import { AlertChannel, Incident, Monitor, MonitorCheck, User, Workspace } from './entities';
+import { MIGRATIONS } from './migrations';
 
 const TABLES = [
   'alert_channels',
@@ -174,8 +175,8 @@ describe('cascades', () => {
 });
 
 describe('revert', () => {
-  it('down() removes every table and enum type, and up() runs again', async () => {
-    await ds.undoLastMigration();
+  it('reverting every migration removes all tables and enum types, and they run again', async () => {
+    for (let i = 0; i < MIGRATIONS.length; i++) await ds.undoLastMigration();
     expect(await publicTables()).toEqual([]);
     const types: unknown[] = await ds.query(
       `SELECT typname FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace

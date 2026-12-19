@@ -90,6 +90,18 @@ Agreed before starting: the incident-engine stub flips DOWN/UP only after `INCID
 - **Test seams:** the client takes its guard as a function, and `checkTarget` accepts `allowedPorts`, so tests can reach a local server on a random port with a real guard (and a strict one for the redirect-to-127.0.0.1 case) without network access.
 - `SafeHttpClient` (Nest service) wires the client to `TargetGuardService` and `CHECK_MAX_REDIRECTS` / `CHECK_MAX_BODY_BYTES` for the Part 2 processor.
 
+### Part 2: queue engine and worker
+
+- **`@nestjs/bullmq` + BullMQ 5.** `QueuesModule.forRoot('producer' | 'worker')` builds the connection from `REDIS_URL`: the worker uses `maxRetriesPerRequest: null` (required for blocking connections); the API fails fast (`maxRetriesPerRequest: 1`, no offline queue, 2 s connect timeout) so HTTP requests never hang on Redis. `BULLMQ_PREFIX` (default `bull`) namespaces the keys; integration tests use `pw-test`.
+- **Schedulers** are `monitor:<id>` with `every: interval`. BullMQ runs an `every` scheduler's first job immediately, so create/resume only upsert (an extra `runNow` would check twice). Re-upserting an unchanged schedule adds nothing, which is why worker restarts don't duplicate schedulers. Update re-upserts only when the interval or URL changed (and the monitor isn't paused), which also runs a check right away.
+- **Removing a scheduler leaves an already-queued job**; the processor skips paused/deleted monitors, so it's harmless.
+- **Scheduler calls in the API are best effort** (2 s timeout, logged on failure): Postgres is the source of truth and the reconcile job repairs drift within 10 minutes. Delete still removes the scheduler first, then the row, as §6.3 says.
+- **Check-now** returns 202 and enqueues `check-now-<id>-<5 s bucket>` (BullMQ rejects `:` in custom ids). Unlike scheduling, a Redis failure here is a 503. Paused monitors get 409. The 5/min-per-monitor limit is a Redis counter (`rl:check-now:<id>:<minute>`), so it holds across API instances.
+- **Processor:** loads the monitor (missing/paused → drop scheduler), runs `SafeHttpClient`, then one transaction with `SELECT ... FOR UPDATE` on the monitor: re-checks missing/paused (discarding the in-flight result), inserts the check (diagnostics only for failures), and updates last-check fields and streaks. `checked_at` is when the request started. If a newer check already updated the monitor (overlapping slow checks), the older row is kept but doesn't touch the monitor.
+- **Incident engine stub** (`applyCheckResult`): DOWN after `INCIDENT_FAILURE_THRESHOLD` consecutive failures; any success marks PENDING/UP monitors UP, but DOWN needs `INCIDENT_RECOVERY_THRESHOLD` consecutive successes. Maintains `first_failure_at` (new migration). No incidents yet.
+- **Maintenance queue:** `reconcile-schedulers` every 10 minutes plus a one-off job at every worker boot; `purge-checks` at `0 3 * * *` **UTC**, deleting in batches of 10,000 (TODO for an hourly rollup table). Reconcile leaves correct schedulers untouched, fixes wrong intervals, and removes schedulers of paused/deleted monitors.
+- **Worker tests** compile `WorkerModule` without starting it (processors called directly, deterministic), plus one end-to-end suite that starts real BullMQ workers (boot reconcile + check-now within seconds). The worker-side SSRF test uses the real client with a fake resolver mapping a public name to 127.0.0.1.
+
 ## Open
 
 - **SSE transport** (spec §6.2): default plan is to stream through the Next.js rewrite. Revisit if the hosting platform buffers it.

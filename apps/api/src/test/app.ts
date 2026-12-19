@@ -1,4 +1,7 @@
+import { getQueueToken } from '@nestjs/bullmq';
+import type { INestApplicationContext } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import type { Queue } from 'bullmq';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
@@ -7,6 +10,7 @@ import { setupApp } from '../common/setup-app';
 import { THROTTLE_CONFIG, type ThrottleConfig } from '../common/throttle/throttle';
 import type { ResolveHost } from '../monitoring/safe-http/guard';
 import { RESOLVE_HOST } from '../monitoring/safe-http/target-guard.service';
+import { MAINTENANCE_QUEUE, MONITOR_CHECKS_QUEUE } from '../queues/queues.constants';
 import { ensureTestDatabase, resetSchema, truncateAll } from './database';
 
 /** Fake DNS for integration tests: no network access. Unknown hosts fail with ENOTFOUND. */
@@ -15,6 +19,8 @@ export const FAKE_DNS: Record<string, string[]> = {
   'payments.example.com': ['93.184.216.35'],
   'status.example.org': ['93.184.216.36'],
   'intranet.example.com': ['10.1.2.3'],
+  // "DNS changed after creation": public name that now points at loopback.
+  'rebound.example.com': ['127.0.0.1'],
 };
 
 export const fakeResolve: ResolveHost = async (host) => {
@@ -25,9 +31,21 @@ export const fakeResolve: ResolveHost = async (host) => {
   return found;
 };
 
+/** The monitor-checks queue of an app or worker context. */
+export const checksQueue = (ctx: INestApplicationContext) =>
+  ctx.get<Queue>(getQueueToken(MONITOR_CHECKS_QUEUE));
+
+/** Removes every job and scheduler from the test queues. */
+export async function clearQueues(ctx: INestApplicationContext): Promise<void> {
+  for (const name of [MONITOR_CHECKS_QUEUE, MAINTENANCE_QUEUE]) {
+    await ctx.get<Queue>(getQueueToken(name)).obliterate({ force: true });
+  }
+}
+
 export interface TestApp {
   app: NestExpressApplication;
   dataSource: DataSource;
+  checksQueue: Queue;
   http: () => ReturnType<typeof request>;
   /** Empties every table (call in beforeEach). */
   reset: () => Promise<void>;
@@ -55,7 +73,11 @@ export async function createTestApp(options: { throttle?: ThrottleConfig } = {})
     app,
     dataSource,
     http: () => request(app.getHttpServer()),
-    reset: () => truncateAll(dataSource),
+    checksQueue: checksQueue(app),
+    reset: async () => {
+      await truncateAll(dataSource);
+      await clearQueues(app);
+    },
     close: () => app.close(),
   };
 }

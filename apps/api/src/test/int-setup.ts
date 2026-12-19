@@ -22,3 +22,5 @@ if (process.env.TEST_DATABASE_URL) {
 }
 
 process.env.LOG_LEVEL = 'fatal';
+// Own BullMQ key space: tests never see or touch the dev worker's queues.
+process.env.BULLMQ_PREFIX = 'pw-test';

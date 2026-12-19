@@ -17,6 +17,8 @@ export const envSchema = z
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     DATABASE_URL: z.string().url(),
     REDIS_URL: z.string().url(),
+    /** Redis key prefix for BullMQ queues (tests use their own so they never touch dev queues). */
+    BULLMQ_PREFIX: z.string().min(1).default('bull'),
 
     API_PORT: int(1, 4000),
     JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),

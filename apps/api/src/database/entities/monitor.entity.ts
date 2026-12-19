@@ -69,6 +69,10 @@ export class Monitor {
   @Column({ name: 'consecutive_successes', type: 'int', default: 0 })
   consecutiveSuccesses!: number;
 
+  /** First failed check of the current failure streak; null while succeeding (spec §9). */
+  @Column({ name: 'first_failure_at', type: 'timestamptz', nullable: true })
+  firstFailureAt!: Date | null;
+
   @Column({ name: 'last_checked_at', type: 'timestamptz', nullable: true })
   lastCheckedAt!: Date | null;
 

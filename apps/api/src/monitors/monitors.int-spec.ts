@@ -372,3 +372,87 @@ describe('workspace isolation', () => {
     expect(own.body).toMatchObject({ name: 'Payment API', status: 'PENDING' });
   });
 });
+
+describe('scheduling (BullMQ)', () => {
+  const schedulers = async () =>
+    Object.fromEntries(
+      (await t.checksQueue.getJobSchedulers(0, -1)).map((s) => [s.key, s.every ?? null]),
+    );
+  const queuedChecks = () => t.checksQueue.getJobs(['waiting', 'delayed', 'prioritized']);
+
+  it('create schedules the monitor and queues an immediate first check', async () => {
+    const { id } = await createOk(ada, { intervalSeconds: 300 });
+    expect(await schedulers()).toEqual({ [`monitor:${id}`]: 300_000 });
+    const jobs = await queuedChecks();
+    expect(jobs.map((j) => [j.name, j.data, j.delay])).toEqual([['check', { monitorId: id }, 0]]);
+  });
+
+  it('update re-schedules only when the interval or URL changes', async () => {
+    const { id } = await createOk(ada);
+    const ids = async () => (await queuedChecks()).map((j) => j.id).sort();
+    const before = await ids();
+
+    await as(ada).patch(`/monitors/${id}`, { name: 'Renamed' }).expect(200);
+    expect(await ids()).toEqual(before); // no extra check for a rename
+
+    await as(ada).patch(`/monitors/${id}`, { intervalSeconds: 600 }).expect(200);
+    expect(await schedulers()).toEqual({ [`monitor:${id}`]: 600_000 });
+  });
+
+  it('pause removes the scheduler; resume restores it', async () => {
+    const { id } = await createOk(ada);
+    await as(ada).post(`/monitors/${id}/pause`).expect(200);
+    expect(await schedulers()).toEqual({});
+
+    await as(ada).post(`/monitors/${id}/resume`).expect(200);
+    expect(await schedulers()).toEqual({ [`monitor:${id}`]: 60_000 });
+  });
+
+  it('a paused monitor stays unscheduled after an edit', async () => {
+    const { id } = await createOk(ada);
+    await as(ada).post(`/monitors/${id}/pause`).expect(200);
+    await as(ada).patch(`/monitors/${id}`, { intervalSeconds: 300 }).expect(200);
+    expect(await schedulers()).toEqual({});
+  });
+
+  it('delete removes the scheduler', async () => {
+    const { id } = await createOk(ada);
+    await as(ada).delete(`/monitors/${id}`).expect(204);
+    expect(await schedulers()).toEqual({});
+  });
+
+  describe('POST /monitors/:id/check-now', () => {
+    it('queues a one-off check (202), deduped within 5 seconds', async () => {
+      const { id } = await createOk(ada);
+
+      const res = await as(ada).post(`/monitors/${id}/check-now`).expect(202);
+      expect(res.body).toEqual({ queued: true });
+      await as(ada).post(`/monitors/${id}/check-now`).expect(202);
+
+      const jobs = (await queuedChecks()).filter((j) => j.id?.startsWith('check-now-'));
+      expect(jobs).toHaveLength(1);
+      expect(jobs[0]!.id).toMatch(new RegExp(`^check-now-${id}-\\d+$`));
+      expect(jobs[0]!.data).toEqual({ monitorId: id });
+    });
+
+    it('allows 5 per monitor per minute, then 429', async () => {
+      const { id } = await createOk(ada);
+      for (let i = 0; i < 5; i++) await as(ada).post(`/monitors/${id}/check-now`).expect(202);
+      const res = await as(ada).post(`/monitors/${id}/check-now`).expect(429);
+      expect(res.body.message).toMatch(/Too many manual checks/);
+
+      // The limit is per monitor.
+      const other = await createOk(ada, { name: 'Other' });
+      await as(ada).post(`/monitors/${other.id}/check-now`).expect(202);
+    });
+
+    it('returns 409 for a paused monitor and 404 across workspaces', async () => {
+      const { id } = await createOk(ada);
+      const eve = await registerUser(t, 'Eve');
+      await as(eve).post(`/monitors/${id}/check-now`).expect(404);
+      await as(ada).post(`/monitors/${id}/pause`).expect(200);
+      const res = await as(ada).post(`/monitors/${id}/check-now`).expect(409);
+      expect(res.body.message).toBe('Resume the monitor to run a check');
+    });
+  });
+});

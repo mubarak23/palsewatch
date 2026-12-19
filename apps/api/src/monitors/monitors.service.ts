@@ -1,8 +1,13 @@
 import {
   BadRequestException,
+  ConflictException,
+  HttpException,
+  HttpStatus,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
+  ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
@@ -13,15 +18,21 @@ import {
   MonitorStatus,
   type Paginated,
 } from '@pulsewatch/shared';
+import type Redis from 'ioredis';
 import { DataSource, Repository } from 'typeorm';
 import { offsetOf, paginated } from '../common/dto/pagination.dto';
+import { withTimeout } from '../common/utils/with-timeout';
 import { Monitor } from '../database/entities';
 import { BlockedTargetError, TargetResolutionError } from '../monitoring/safe-http/guard';
 import { TargetGuardService } from '../monitoring/safe-http/target-guard.service';
+import { REDIS } from '../redis/redis.module';
 import type { CreateMonitorDto, ListMonitorsQueryDto, UpdateMonitorDto } from './dto/monitor.dto';
+import { MonitorSchedulerService } from './monitor-scheduler.service';
 
 export const BLOCKED_TARGET_MESSAGE = 'This URL points to a private or disallowed address.';
 export const UNRESOLVABLE_HOST_MESSAGE = 'Could not resolve the URL hostname';
+export const CHECK_NOW_LIMIT = 5; // per monitor per minute (spec §6.1)
+const SCHEDULER_TIMEOUT_MS = 2000;
 
 /** Row shape of MONITOR_SELECT. */
 interface MonitorRow {
@@ -102,7 +113,10 @@ function toDto(r: MonitorRow): MonitorDto {
 
 /**
  * Monitor CRUD. Every query is scoped by workspaceId; another workspace's monitor is a 404.
- * Scheduling (create/update/delete/pause/resume) is wired in Phase 3.
+ *
+ * Scheduler calls (Redis) are best effort: Postgres is the source of truth, a failure is
+ * logged, and the worker's reconcile job (boot + every 10 min) repairs any drift. The
+ * processor also skips paused/deleted monitors and drops their schedulers.
  */
 @Injectable()
 export class MonitorsService {
@@ -112,6 +126,8 @@ export class MonitorsService {
     @InjectDataSource() private readonly dataSource: DataSource,
     @InjectRepository(Monitor) private readonly monitors: Repository<Monitor>,
     private readonly targetGuard: TargetGuardService,
+    private readonly scheduler: MonitorSchedulerService,
+    @Inject(REDIS) private readonly redis: Redis,
   ) {}
 
   async list(workspaceId: string, q: ListMonitorsQueryDto): Promise<Paginated<MonitorDto>> {
@@ -174,7 +190,8 @@ export class MonitorsService {
         status: MonitorStatus.PENDING,
       }),
     );
-    // TODO(Phase 3): upsert the BullMQ scheduler and enqueue an immediate first check.
+    // The scheduler's first run is immediate, which is the "first check" (spec §6.3).
+    await this.schedule('upsert', monitor.id, () => this.scheduler.upsert(monitor));
     return this.get(workspaceId, monitor.id);
   }
 
@@ -182,40 +199,91 @@ export class MonitorsService {
     const monitor = await this.findEntity(workspaceId, id);
     if (dto.url !== undefined && dto.url !== monitor.url) await this.assertTargetAllowed(dto.url);
 
+    const reschedule =
+      (dto.intervalSeconds !== undefined && dto.intervalSeconds !== monitor.intervalSeconds) ||
+      (dto.url !== undefined && dto.url !== monitor.url);
+
     const { expectedBodyContains, ...rest } = dto;
     Object.assign(monitor, rest);
     if (expectedBodyContains !== undefined) {
       monitor.expectedBodyContains = expectedBodyContains || null;
     }
     await this.monitors.save(monitor);
-    // TODO(Phase 3): upsert the scheduler when intervalSeconds or url changed.
+    // New interval or URL: re-upsert, which also runs a check right away.
+    if (reschedule && monitor.status !== MonitorStatus.PAUSED) {
+      await this.schedule('upsert', id, () => this.scheduler.upsert(monitor));
+    }
     return this.get(workspaceId, id);
   }
 
   async remove(workspaceId: string, id: string): Promise<void> {
-    // TODO(Phase 3): remove the scheduler before deleting the row.
-    const { affected } = await this.monitors.delete({ id, workspaceId });
-    if (!affected) throw new NotFoundException('Monitor not found');
+    const monitor = await this.findEntity(workspaceId, id);
+    await this.schedule('remove', id, () => this.scheduler.remove(id));
+    await this.monitors.delete({ id: monitor.id, workspaceId });
   }
 
-  /** DB-only until Phase 3 (which also removes the scheduler). */
   async pause(workspaceId: string, id: string): Promise<MonitorDto> {
     const monitor = await this.findEntity(workspaceId, id);
     await this.monitors.update(monitor.id, {
       status: MonitorStatus.PAUSED,
       consecutiveFailures: 0,
       consecutiveSuccesses: 0,
+      firstFailureAt: null,
     });
+    await this.schedule('remove', id, () => this.scheduler.remove(id));
     return this.get(workspaceId, id);
   }
 
-  /** DB-only until Phase 3 (which also upserts the scheduler and enqueues a check). */
+  /** PAUSED → PENDING and re-scheduled (first check runs immediately). Otherwise a no-op. */
   async resume(workspaceId: string, id: string): Promise<MonitorDto> {
     const monitor = await this.findEntity(workspaceId, id);
     if (monitor.status === MonitorStatus.PAUSED) {
       await this.monitors.update(monitor.id, { status: MonitorStatus.PENDING });
+      await this.schedule('upsert', id, () => this.scheduler.upsert(monitor));
     }
     return this.get(workspaceId, id);
+  }
+
+  /**
+   * One-off check (202). Limited to CHECK_NOW_LIMIT per monitor per minute, counted in Redis
+   * so the limit holds across API instances. Unlike scheduling, failures here are reported.
+   */
+  async checkNow(workspaceId: string, id: string): Promise<{ queued: true }> {
+    const monitor = await this.findEntity(workspaceId, id);
+    if (monitor.status === MonitorStatus.PAUSED) {
+      throw new ConflictException('Resume the monitor to run a check');
+    }
+    try {
+      const key = `rl:check-now:${id}:${Math.floor(Date.now() / 60_000)}`;
+      const count = await withTimeout(
+        this.redis.multi().incr(key).expire(key, 60).exec(),
+        SCHEDULER_TIMEOUT_MS,
+        'check-now rate limit',
+      );
+      if (Number(count?.[0]?.[1] ?? 0) > CHECK_NOW_LIMIT) {
+        throw new HttpException(
+          'Too many manual checks for this monitor, try again in a minute',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+      await withTimeout(this.scheduler.runNow(id), SCHEDULER_TIMEOUT_MS, 'check-now enqueue');
+    } catch (err) {
+      if (err instanceof HttpException) throw err;
+      this.logger.error({ monitorId: id, err }, 'Could not queue a manual check');
+      throw new ServiceUnavailableException('Could not queue the check, try again shortly');
+    }
+    return { queued: true };
+  }
+
+  private async schedule(action: string, monitorId: string, op: () => Promise<void>) {
+    try {
+      await withTimeout(op(), SCHEDULER_TIMEOUT_MS, `scheduler ${action}`);
+    } catch (err) {
+      this.logger.warn(
+        { monitorId, err },
+        `Scheduler ${action} failed; the reconcile job will repair it`,
+      );
+    }
   }
 
   private async findEntity(workspaceId: string, id: string): Promise<Monitor> {

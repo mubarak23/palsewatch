@@ -7,11 +7,12 @@ import { AppThrottlerGuard, AppThrottlerModule } from './common/throttle/throttl
 import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './health/health.module';
 import { MonitorsModule } from './monitors/monitors.module';
+import { QueuesModule } from './queues/queues.module';
 import { RedisModule } from './redis/redis.module';
 import { WorkspacesModule } from './workspaces/workspaces.module';
 
 /**
- * HTTP API (REST + SSE). Produces jobs; never registers queue processors.
+ * HTTP API (REST + SSE). Produces jobs (QueuesModule as `producer`); never registers processors.
  * Feature modules (incidents, dashboard, alerts, ...) are added per phase.
  */
 @Module({
@@ -19,6 +20,7 @@ import { WorkspacesModule } from './workspaces/workspaces.module';
     createLoggerModule(),
     DatabaseModule,
     RedisModule,
+    QueuesModule.forRoot('producer'),
     AppThrottlerModule,
     HealthModule,
     AuthModule,
