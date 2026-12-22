@@ -1,5 +1,10 @@
 import { AddMonitorFirstFailureAt1797672300000 } from './1797672300000-AddMonitorFirstFailureAt';
+import { AddAlertDeliveryIsTest1798000000000 } from './1798000000000-AddAlertDeliveryIsTest';
 import { InitialSchema1797277273537 } from './1797277273537-InitialSchema';
 
 /** Every migration, in order. Registered explicitly so ts-jest and compiled JS share one list. */
-export const MIGRATIONS = [InitialSchema1797277273537, AddMonitorFirstFailureAt1797672300000];
+export const MIGRATIONS = [
+  InitialSchema1797277273537,
+  AddMonitorFirstFailureAt1797672300000,
+  AddAlertDeliveryIsTest1798000000000,
+];

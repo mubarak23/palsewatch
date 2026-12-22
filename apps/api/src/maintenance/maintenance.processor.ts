@@ -38,7 +38,10 @@ export class MaintenanceProcessor extends WorkerHost implements OnApplicationBoo
   async process(job: Job): Promise<unknown> {
     switch (job.name) {
       case RECONCILE_JOB:
-        return this.maintenance.reconcileSchedulers();
+        return {
+          schedulers: await this.maintenance.reconcileSchedulers(),
+          deliveries: await this.maintenance.requeueStaleDeliveries(),
+        };
       case PURGE_JOB:
         return { deleted: await this.maintenance.purgeChecks() };
       default:

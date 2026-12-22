@@ -1,4 +1,4 @@
-import { Test, type TestingModule } from '@nestjs/testing';
+import { Test, type TestingModule, type TestingModuleBuilder } from '@nestjs/testing';
 import type { Queue } from 'bullmq';
 import { DataSource } from 'typeorm';
 import type { CheckOutcome } from '../monitoring/safe-http/client';
@@ -26,7 +26,12 @@ export interface TestWorker {
  * - `realHttp: true`: the real SafeHttpClient (with the fake resolver) instead of a mock.
  */
 export async function createTestWorker(
-  options: { start?: boolean; realHttp?: boolean } = {},
+  options: {
+    start?: boolean;
+    realHttp?: boolean;
+    /** Extra provider overrides (e.g. a guard that allows a local webhook receiver). */
+    override?: (builder: TestingModuleBuilder) => TestingModuleBuilder;
+  } = {},
 ): Promise<TestWorker> {
   await ensureTestDatabase();
   const http = { check: jest.fn<Promise<CheckOutcome>, []>() };
@@ -34,6 +39,7 @@ export async function createTestWorker(
     .overrideProvider(RESOLVE_HOST)
     .useValue(fakeResolve);
   if (!options.realHttp) builder = builder.overrideProvider(SafeHttpClient).useValue(http);
+  if (options.override) builder = options.override(builder);
 
   const moduleRef = await builder.compile();
   moduleRef.useLogger(false);

@@ -237,6 +237,8 @@ export interface AlertDeliveryDto {
   channelId: string;
   incidentId: string | null;
   event: AlertEvent;
+  /** A test send from the alerts page (no incident). */
+  isTest: boolean;
   status: DeliveryStatus;
   attempts: number;
   responseCode: number | null;

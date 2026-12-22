@@ -47,6 +47,8 @@ export const envSchema = z
       .transform((v) => v || undefined),
     ALERT_FROM_EMAIL: z.string().min(3).default('PulseWatch <alerts@pulsewatch.dev>'),
     WEBHOOK_SIGNING_SECRET: z.string().min(1),
+    /** First retry delay of a failed alert; doubles each attempt (spec §7.1: 10 s). */
+    ALERT_RETRY_DELAY_MS: int(0, 10_000),
 
     NEXT_PUBLIC_APP_URL: z.string().url().default('http://localhost:3000'),
   })

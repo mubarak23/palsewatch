@@ -22,5 +22,7 @@ if (process.env.TEST_DATABASE_URL) {
 }
 
 process.env.LOG_LEVEL = 'fatal';
+// Alert retries back off from 50 ms instead of 10 s, so 5 attempts finish in under a second.
+process.env.ALERT_RETRY_DELAY_MS = '50';
 // Own BullMQ key space: tests never see or touch the dev worker's queues.
 process.env.BULLMQ_PREFIX = 'pw-test';

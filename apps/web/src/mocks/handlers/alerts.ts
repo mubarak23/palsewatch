@@ -112,6 +112,7 @@ export const alertHandlers = [
       channelId: channel.id,
       incidentId: null,
       event: AlertEvent.MONITOR_DOWN,
+      isTest: true,
       status: failed ? DeliveryStatus.FAILED : DeliveryStatus.SENT,
       attempts: failed ? 5 : 1,
       responseCode: channel.type === AlertChannelType.WEBHOOK ? (failed ? 500 : 200) : null,

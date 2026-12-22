@@ -36,11 +36,17 @@ describe('partial mocking (NEXT_PUBLIC_API_MOCKING=partial)', () => {
     'GET /incidents',
     'GET /incidents/:id',
     'GET /incidents/:id/events',
+    'GET /alerts/channels',
+    'POST /alerts/channels',
+    'PATCH /alerts/channels/:id',
+    'DELETE /alerts/channels/:id',
+    'POST /alerts/channels/:id/test',
+    'GET /alerts/channels/:id/deliveries',
   ])('passes %s through to the real API', (route) => {
     expect(partial).not.toContain(route);
   });
 
-  it.each(['GET /alerts/channels', 'GET /public/status/:slug'])(
+  it.each(['GET /public/status/:slug'])(
     'still mocks %s (not implemented by the API yet)',
     (route) => {
       expect(partial).toContain(route);

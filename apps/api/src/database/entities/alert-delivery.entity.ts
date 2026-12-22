@@ -46,6 +46,10 @@ export class AlertDelivery {
   @Column({ type: 'enum', enum: AlertEvent, enumName: 'alert_event' })
   event!: AlertEvent;
 
+  /** A test send from the alerts page (no incident). */
+  @Column({ name: 'is_test', type: 'boolean', default: false })
+  isTest!: boolean;
+
   @Column({ type: 'enum', enum: DeliveryStatus, enumName: 'delivery_status' })
   status!: DeliveryStatus;
 

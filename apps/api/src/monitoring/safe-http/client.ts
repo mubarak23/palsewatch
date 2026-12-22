@@ -7,6 +7,8 @@ import {
   type MonitorMethod,
 } from '@pulsewatch/shared';
 import { Agent, request } from 'undici';
+
+export type { Agent };
 import { BlockedTargetError, type CheckedTarget, TargetResolutionError } from './guard';
 
 /**
@@ -185,7 +187,7 @@ export async function safeHttpCheck(
 }
 
 /** A one-off undici Agent whose DNS lookup always answers with the validated address. */
-function pinnedAgent(target: CheckedTarget, timeoutMs: number): Agent {
+export function pinnedAgent(target: CheckedTarget, timeoutMs: number): Agent {
   const address = target.addresses[0]!;
   const family = isIP(address) === 6 ? 6 : 4;
   const lookup: LookupFunction = (_hostname, options, callback) => {
@@ -223,7 +225,7 @@ type Body = AsyncIterable<Buffer> & {
 };
 
 /** Drops an unread body. undici emits an abort error on destroy, so swallow it. */
-function discard(body: Body): void {
+export function discard(body: Body): void {
   body.on('error', () => undefined);
   body.destroy();
 }
@@ -243,7 +245,7 @@ export function bodyContains(body: string, expected: string): boolean {
   return needle.length > 0 && body.replace(LOOSE_IGNORED, '').includes(needle);
 }
 
-async function readLimited(body: Body, limit: number) {
+export async function readLimited(body: Body, limit: number) {
   body.on('error', () => undefined); // errors still reject the for-await below
   const chunks: Buffer[] = [];
   let size = 0;
@@ -314,7 +316,7 @@ export function classifyError(err: unknown): [CheckErrorType, string] {
 }
 
 /** Rejects when `signal` aborts (DNS lookups can't be cancelled, so race them). */
-function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+export function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) return Promise.reject(signal.reason);
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(signal.reason);
@@ -332,7 +334,8 @@ function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
-const truncate = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+export const truncate = (s: string, max: number) =>
+  s.length > max ? `${s.slice(0, max - 1)}…` : s;
 
 /** First `maxBytes` of a string, cut on a byte boundary (snippets are ≤ 1 KB). */
 function sliceBytes(s: string, maxBytes: number): string {

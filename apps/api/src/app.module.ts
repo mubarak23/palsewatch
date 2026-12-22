@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { AlertsModule } from './alerts/alerts.module';
 import { AuthModule } from './auth/auth.module';
 import { ChecksModule } from './checks/checks.module';
 import { DashboardModule } from './dashboard/dashboard.module';
@@ -32,6 +33,7 @@ import { WorkspacesModule } from './workspaces/workspaces.module';
     ChecksModule,
     DashboardModule,
     IncidentsModule,
+    AlertsModule,
   ],
   providers: [
     // Order matters: authenticate first so the throttler can track by user id.

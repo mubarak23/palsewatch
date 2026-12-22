@@ -10,7 +10,11 @@ import { setupApp } from '../common/setup-app';
 import { THROTTLE_CONFIG, type ThrottleConfig } from '../common/throttle/throttle';
 import type { ResolveHost } from '../monitoring/safe-http/guard';
 import { RESOLVE_HOST } from '../monitoring/safe-http/target-guard.service';
-import { MAINTENANCE_QUEUE, MONITOR_CHECKS_QUEUE } from '../queues/queues.constants';
+import {
+  MAINTENANCE_QUEUE,
+  MONITOR_CHECKS_QUEUE,
+  NOTIFICATIONS_QUEUE,
+} from '../queues/queues.constants';
 import { ensureTestDatabase, resetSchema, truncateAll } from './database';
 
 /** Fake DNS for integration tests: no network access. Unknown hosts fail with ENOTFOUND. */
@@ -37,7 +41,7 @@ export const checksQueue = (ctx: INestApplicationContext) =>
 
 /** Removes every job and scheduler from the test queues. */
 export async function clearQueues(ctx: INestApplicationContext): Promise<void> {
-  for (const name of [MONITOR_CHECKS_QUEUE, MAINTENANCE_QUEUE]) {
+  for (const name of [MONITOR_CHECKS_QUEUE, MAINTENANCE_QUEUE, NOTIFICATIONS_QUEUE]) {
     await ctx.get<Queue>(getQueueToken(name)).obliterate({ force: true });
   }
 }

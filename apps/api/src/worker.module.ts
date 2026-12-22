@@ -7,13 +7,11 @@ import { CheckProcessor } from './monitoring/check.processor';
 import { IncidentEngine } from './monitoring/incident-engine.service';
 import { SafeHttpModule } from './monitoring/safe-http/safe-http.module';
 import { MonitorSchedulerModule } from './monitors/monitor-scheduler.module';
+import { NotificationsModule } from './notifications/notifications.module';
 import { QueuesModule } from './queues/queues.module';
 import { RedisModule } from './redis/redis.module';
 
-/**
- * Worker (no HTTP). Registers the BullMQ processors: monitor checks and maintenance.
- * Notifications arrive in Phase 5.
- */
+/** Worker (no HTTP). Registers the BullMQ processors: monitor checks, notifications and maintenance. */
 @Module({
   imports: [
     createLoggerModule(),
@@ -22,6 +20,7 @@ import { RedisModule } from './redis/redis.module';
     QueuesModule.forRoot('worker'),
     SafeHttpModule,
     MonitorSchedulerModule,
+    NotificationsModule,
   ],
   providers: [IncidentEngine, CheckProcessor, MaintenanceService, MaintenanceProcessor],
 })

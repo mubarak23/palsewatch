@@ -1,13 +1,19 @@
-import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { CheckResult, MonitorStatus } from '@pulsewatch/shared';
-import type { Job } from 'bullmq';
+import type { Job, Queue } from 'bullmq';
 import { DataSource } from 'typeorm';
 import { getEnv } from '../config/env';
 import { Monitor, MonitorCheck } from '../database/entities';
 import { MonitorSchedulerService } from '../monitors/monitor-scheduler.service';
-import { type CheckJobData, MONITOR_CHECKS_QUEUE } from '../queues/queues.constants';
+import { createAlertDeliveries, enqueueDeliveries } from '../notifications/alert-outbox';
+import {
+  type CheckJobData,
+  type DeliverJobData,
+  MONITOR_CHECKS_QUEUE,
+  NOTIFICATIONS_QUEUE,
+} from '../queues/queues.constants';
 import { SafeHttpClient } from './safe-http/safe-http-client.service';
 import {
   IncidentEngine,
@@ -23,6 +29,8 @@ export type CheckJobResult =
       result: CheckResult;
       statusChange: StatusChange | null;
       transition: IncidentTransition | null;
+      /** Alert deliveries created for the transition (queued after commit). */
+      deliveryIds: string[];
       stale: boolean;
     };
 
@@ -33,12 +41,14 @@ export type CheckJobResult =
 @Processor(MONITOR_CHECKS_QUEUE, { concurrency: getEnv().WORKER_CONCURRENCY })
 export class CheckProcessor extends WorkerHost {
   private readonly logger = new Logger(CheckProcessor.name);
+  private readonly retryDelayMs = getEnv().ALERT_RETRY_DELAY_MS;
 
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly http: SafeHttpClient,
     private readonly engine: IncidentEngine,
     private readonly scheduler: MonitorSchedulerService,
+    @InjectQueue(NOTIFICATIONS_QUEUE) private readonly notifications: Queue<DeliverJobData>,
   ) {
     super();
   }
@@ -97,6 +107,7 @@ export class CheckProcessor extends WorkerHost {
       const stale = !!locked.lastCheckedAt && locked.lastCheckedAt > checkedAt;
       let statusChange: StatusChange | null = null;
       let transition: IncidentTransition | null = null;
+      let deliveryIds: string[] = [];
       if (!stale) {
         ({ statusChange, transition } = await this.engine.evaluate(
           tx,
@@ -105,12 +116,13 @@ export class CheckProcessor extends WorkerHost {
           checkedAt,
           outcome.errorMessage,
         ));
+        if (transition) deliveryIds = await createAlertDeliveries(tx, locked, transition);
         locked.lastCheckedAt = checkedAt;
         locked.lastResponseTimeMs = outcome.responseTimeMs;
         locked.lastHttpStatus = outcome.httpStatus;
         await tx.getRepository(Monitor).save(locked);
       }
-      return { kind: 'recorded' as const, check, statusChange, transition, stale };
+      return { kind: 'recorded' as const, check, statusChange, transition, deliveryIds, stale };
     });
 
     if (recorded.kind === 'skipped') {
@@ -118,7 +130,13 @@ export class CheckProcessor extends WorkerHost {
       return { outcome: 'skipped', reason: recorded.reason };
     }
 
-    // 4. After commit. TODO(Phase 5 Parts 2-3): enqueue alerts and publish SSE events.
+    // 4. After commit: queue the alerts (if this fails, maintenance re-queues them).
+    //    TODO(Phase 5 Part 3): publish SSE events.
+    try {
+      await enqueueDeliveries(this.notifications, recorded.deliveryIds, this.retryDelayMs);
+    } catch (err) {
+      this.logger.error({ err, deliveryIds: recorded.deliveryIds }, 'Could not queue alerts');
+    }
     if (recorded.statusChange) {
       this.logger.log(
         { monitorId, ...recorded.statusChange },
@@ -137,6 +155,7 @@ export class CheckProcessor extends WorkerHost {
       result: outcome.result,
       statusChange: recorded.statusChange,
       transition: recorded.transition,
+      deliveryIds: recorded.deliveryIds,
       stale: recorded.stale,
     };
   }
