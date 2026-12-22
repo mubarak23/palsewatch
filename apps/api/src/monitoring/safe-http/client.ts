@@ -157,7 +157,7 @@ export async function safeHttpCheck(
           { httpStatus: res.statusCode, responseTimeMs, diagnostics: diagnostics() },
         );
       }
-      if (req.expectedBodyContains !== null && !body.includes(req.expectedBodyContains)) {
+      if (req.expectedBodyContains !== null && !bodyContains(body, req.expectedBodyContains)) {
         return fail(
           CheckErrorType.UNEXPECTED_STATUS,
           `Expected body to contain "${req.expectedBodyContains}"`,
@@ -226,6 +226,21 @@ type Body = AsyncIterable<Buffer> & {
 function discard(body: Body): void {
   body.on('error', () => undefined);
   body.destroy();
+}
+
+/** Whitespace and quote marks, ignored by the loose body match. */
+const LOOSE_IGNORED = /[\s"'`]/g;
+
+/**
+ * Whether the response body contains the expected text. Tries an exact (case-sensitive)
+ * substring first, then the same comparison with whitespace and quote marks removed from
+ * both sides, so `success:true` and `"success": true` both match `{"success":true}`.
+ * Letters, digits and other punctuation must still match exactly.
+ */
+export function bodyContains(body: string, expected: string): boolean {
+  if (body.includes(expected)) return true;
+  const needle = expected.replace(LOOSE_IGNORED, '');
+  return needle.length > 0 && body.replace(LOOSE_IGNORED, '').includes(needle);
 }
 
 async function readLimited(body: Body, limit: number) {

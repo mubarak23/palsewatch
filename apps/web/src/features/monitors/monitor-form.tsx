@@ -363,6 +363,8 @@ export function MonitorForm({ monitor }: { monitor?: MonitorDto }) {
                       </FormControl>
                       <FormDescription>
                         The check fails if the response body does not contain this text.
+                        Case-sensitive; spaces and quote marks are ignored, so{' '}
+                        <code>success:true</code> matches <code>{'{"success": true}'}</code>.
                       </FormDescription>
                       <FormMessage />
                     </FormItem>
