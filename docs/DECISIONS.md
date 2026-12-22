@@ -126,6 +126,17 @@ Agreed before starting: the incident-engine stub flips DOWN/UP only after `INCID
 - `METRICS_RANGES` and `DASHBOARD_RANGES` are now exported from `@pulsewatch/shared`.
 - The web app's `partial` mocks still answer metrics and uptime until Part 3.
 
+### Part 2: dashboard API and seed
+
+- **`/dashboard/overview?range=24h|7d|30d`** (default `24h`; `1h` is per-monitor only, so 400): monitor counts by current status (PENDING only counts toward the total), open incidents, and uptime % plus average response time over the range.
+- **Workspace numbers pool every check** in the range (`successes / total` across all monitors), rather than averaging each monitor's percentage, so a monitor checked every 30 s weighs more than an hourly one, and the number matches a plain SQL count. Average response time uses the same "got a response" rule as the per-monitor metrics.
+- **`/dashboard/response-times?range=`**: avg and p95 per bucket across all monitors, in the same epoch-aligned, gap-filled buckets as the per-monitor series.
+- **`/dashboard/recent-incidents?limit=`** (default 5) is most recently started first; **`/dashboard/latest-checks?limit=`** (default 10) is newest first, ties broken by id. Both limits are 1–50 (400 otherwise). Latest checks takes the newest `limit` per monitor via the index, then merges.
+- **p95 is rounded half away from zero** (`percentile_cont(...)::numeric` before `round`); `round(double)` in Postgres rounds half to even.
+- `toIncidentItem` lives in `incidents/incident-item.ts` so Phase 5's incidents API can reuse it.
+- **Seed:** 30 days of checks every 5 minutes (8,640 per monitor), the maximum retention, so every range has data. Run it with `pnpm --filter api seed`; it only replaces the demo account.
+- **Acceptance test** (`dashboard/seeded-numbers.int-spec.ts`): seeds at a fixed clock, then compares every metrics, uptime and dashboard result with values computed in plain JS from the raw rows, using the bucket sizes copied from the spec's table, not the services' SQL.
+
 ## Open
 
 - **SSE transport** (spec §6.2): default plan is to stream through the Next.js rewrite. Revisit if the hosting platform buffers it.

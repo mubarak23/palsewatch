@@ -1,8 +1,8 @@
 /**
  * Demo data for local development and screenshots (spec §12):
  *   pnpm --filter api seed
- * Creates demo@pulsewatch.dev / Password123 with 4 monitors, 7 days of synthetic checks
- * (every 5 minutes), one resolved incident and one open incident. Re-running replaces the
+ * Creates demo@pulsewatch.dev / Password123 with 4 monitors, 30 days of synthetic checks
+ * (every 5 minutes, so every metrics range is filled), one resolved incident and one open incident. Re-running replaces the
  * demo account; nothing else is touched. Refuses to run in production.
  */
 import 'reflect-metadata';
@@ -32,8 +32,8 @@ export const DEMO_EMAIL = 'demo@pulsewatch.dev';
 export const DEMO_PASSWORD = 'Password123';
 
 const STEP_MS = 5 * 60_000;
-const DAYS = 7;
-const POINTS = (DAYS * 24 * 60 * 60_000) / STEP_MS; // 2016 checks per monitor
+const DAYS = 30; // = the maximum CHECK_RETENTION_DAYS
+const POINTS = (DAYS * 24 * 60 * 60_000) / STEP_MS; // 8640 checks per monitor
 const MAJOR_AFTER_MS = 15 * 60_000;
 
 /** Deterministic PRNG so every seed looks the same. */

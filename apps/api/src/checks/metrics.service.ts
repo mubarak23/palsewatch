@@ -9,7 +9,7 @@ import type {
 } from '@pulsewatch/shared';
 import { DataSource } from 'typeorm';
 import { ChecksService } from './checks.service';
-import { RESPONDED, rangeWindow, uptimeSql } from './ranges';
+import { RESPONDED, p95Sql, rangeWindow, uptimeSql } from './ranges';
 
 const DAY_MS = 86_400_000;
 export const UPTIME_DAYS = 90;
@@ -50,8 +50,7 @@ export class MetricsService {
               round(avg(response_time_ms) FILTER (WHERE ${RESPONDED}))::int AS avg_ms,
               min(response_time_ms) FILTER (WHERE ${RESPONDED}) AS min_ms,
               max(response_time_ms) FILTER (WHERE ${RESPONDED}) AS max_ms,
-              round(percentile_cont(0.95) WITHIN GROUP (ORDER BY response_time_ms)
-                    FILTER (WHERE ${RESPONDED}))::int AS p95_ms
+              ${p95Sql(RESPONDED)} AS p95_ms
        FROM monitor_checks
        WHERE monitor_id = $1 AND checked_at >= $2 AND checked_at <= $3`,
       [monitorId, w.from, w.to],

@@ -20,7 +20,7 @@ describe('seed', () => {
     expect(await ds.getRepository(User).countBy({ email: DEMO_EMAIL })).toBe(1);
     const monitors = await ds.getRepository(Monitor).find();
     expect(monitors).toHaveLength(4);
-    expect(await ds.getRepository(MonitorCheck).count()).toBe(4 * 2016);
+    expect(await ds.getRepository(MonitorCheck).count()).toBe(4 * 8640);
 
     const down = monitors.filter((m) => m.status === MonitorStatus.DOWN);
     expect(down.map((m) => m.name)).toEqual(['Orders API (staging)']);

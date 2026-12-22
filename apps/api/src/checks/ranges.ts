@@ -52,3 +52,10 @@ export const uptimeSql = (successes: string, total: string) =>
  * towards uptime and failures but not towards latency stats.
  */
 export const RESPONDED = 'http_status IS NOT NULL';
+
+/**
+ * p95 of response times matching `filter`, rounded to whole ms. Cast to numeric first so
+ * `round` is half-away-from-zero (round(double) is half-to-even).
+ */
+export const p95Sql = (filter: string) =>
+  `round((percentile_cont(0.95) WITHIN GROUP (ORDER BY response_time_ms) FILTER (WHERE ${filter}))::numeric)::int`;
