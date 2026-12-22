@@ -1,5 +1,5 @@
 import { CheckResult, IncidentStatus, MonitorStatus } from '@pulsewatch/shared';
-import { Incident, Monitor, MonitorCheck } from '../database/entities';
+import { Incident, IncidentEvent, Monitor, MonitorCheck } from '../database/entities';
 import { createTestApp, registerUser, type Session, type TestApp } from '../test/app';
 import { BLOCKED_TARGET_MESSAGE } from './monitors.service';
 
@@ -14,6 +14,8 @@ beforeEach(async () => {
   ada = await registerUser(t, 'Ada');
 });
 afterAll(() => t?.close());
+
+const DAY_MS = 86_400_000;
 
 const as = (s: Session) => ({
   get: (url: string) => t.http().get(`/api${url}`).set('Cookie', s.cookie),
@@ -342,6 +344,60 @@ describe('pause and resume', () => {
 
     const resumed = await as(ada).post(`/monitors/${id}/resume`).expect(200);
     expect(resumed.body.status).toBe('PENDING');
+  });
+
+  it('pause resolves an open incident ("monitor paused", no recovery) and clears openIncidentId', async () => {
+    const { id } = await createOk(ada);
+    const startedAt = new Date(Date.now() - 5 * 60_000);
+    await t.dataSource.getRepository(Monitor).update(id, { status: MonitorStatus.DOWN });
+    const incident = await t.dataSource.getRepository(Incident).save({
+      monitorId: id,
+      workspaceId: ada.workspace.id,
+      title: 'Payment API is down',
+      status: IncidentStatus.OPEN,
+      cause: 'Expected 200, got 503',
+      startedAt,
+    });
+    expect((await as(ada).get(`/monitors/${id}`).expect(200)).body.openIncidentId).toBe(
+      incident.id,
+    );
+
+    const paused = await as(ada).post(`/monitors/${id}/pause`).expect(200);
+    expect(paused.body).toMatchObject({ status: 'PAUSED', openIncidentId: null });
+
+    const resolved = await t.dataSource
+      .getRepository(Incident)
+      .findOneByOrFail({ id: incident.id });
+    expect(resolved.status).toBe(IncidentStatus.RESOLVED);
+    expect(resolved.durationSeconds).toBeGreaterThanOrEqual(300);
+    expect(resolved.resolvedAt!.getTime()).toBeGreaterThan(startedAt.getTime());
+    const events = await t.dataSource
+      .getRepository(IncidentEvent)
+      .findBy({ incidentId: incident.id });
+    expect(events.map((e) => [e.eventType, e.message])).toEqual([
+      ['INCIDENT_RESOLVED', 'Resolved: monitor paused'],
+    ]);
+  });
+
+  it('pause without an open incident leaves resolved incidents alone', async () => {
+    const { id } = await createOk(ada);
+    const old = await t.dataSource.getRepository(Incident).save({
+      monitorId: id,
+      workspaceId: ada.workspace.id,
+      title: 'Payment API is down',
+      status: IncidentStatus.RESOLVED,
+      cause: 'x',
+      startedAt: new Date(Date.now() - DAY_MS),
+      resolvedAt: new Date(Date.now() - DAY_MS + 60_000),
+      durationSeconds: 60,
+    });
+    await as(ada).post(`/monitors/${id}/pause`).expect(200);
+    expect(
+      await t.dataSource.getRepository(Incident).findOneByOrFail({ id: old.id }),
+    ).toMatchObject({
+      durationSeconds: 60,
+    });
+    expect(await t.dataSource.getRepository(IncidentEvent).countBy({ incidentId: old.id })).toBe(0);
   });
 
   it('resume leaves a monitor that is not paused unchanged', async () => {

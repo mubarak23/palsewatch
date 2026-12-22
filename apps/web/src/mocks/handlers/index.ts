@@ -3,7 +3,6 @@ import { authHandlers } from './auth';
 import { dashboardHandlers } from './dashboard';
 import { incidentHandlers } from './incidents';
 import { monitorHandlers } from './monitors';
-import { pendingHandlers } from './pending';
 import { publicHandlers } from './public';
 
 /**
@@ -20,7 +19,8 @@ export const handlers = [
 ];
 
 /**
- * `NEXT_PUBLIC_API_MOCKING=partial`: no auth/workspace/monitor-CRUD handlers, so those requests
- * pass through to the real API; `pendingHandlers` stand in for endpoints of later phases.
+ * `NEXT_PUBLIC_API_MOCKING=partial`: only endpoints the API doesn't serve yet are mocked
+ * (alerts until Phase 5 Part 2, the public status page until Phase 6); everything else
+ * passes through to the real API.
  */
-export const partialHandlers = [...pendingHandlers, ...alertHandlers, ...publicHandlers];
+export const partialHandlers = [...alertHandlers, ...publicHandlers];

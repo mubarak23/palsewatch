@@ -1,6 +1,13 @@
-import { CheckErrorType, CheckResult, MonitorStatus } from '@pulsewatch/shared';
+import { CheckErrorType, CheckResult, IncidentStatus, MonitorStatus } from '@pulsewatch/shared';
 import type { Job } from 'bullmq';
-import { Monitor, MonitorCheck, User, Workspace } from '../database/entities';
+import {
+  Incident,
+  IncidentEvent,
+  Monitor,
+  MonitorCheck,
+  User,
+  Workspace,
+} from '../database/entities';
 import { MonitorSchedulerService } from '../monitors/monitor-scheduler.service';
 import type { CheckJobData } from '../queues/queues.constants';
 import { createTestWorker, type TestWorker } from '../test/worker';
@@ -124,21 +131,20 @@ describe('CheckProcessor', () => {
     });
   });
 
-  it('recovers DOWN → UP after 2 successes and clears firstFailureAt', async () => {
+  it('a DOWN monitor without an incident (Phase 3 data) goes UP on its next success', async () => {
     const m = await createMonitor({
       status: MonitorStatus.DOWN,
       consecutiveFailures: 3,
       firstFailureAt: new Date(Date.now() - 600_000),
     });
     w.http.check.mockResolvedValue(ok());
-    await processor.process(job(m.id));
+    const result = await processor.process(job(m.id));
+    expect(result).toMatchObject({ statusChange: { from: 'DOWN', to: 'UP' }, transition: null });
     expect(await reload(m.id)).toMatchObject({
-      status: 'DOWN',
+      status: 'UP',
       consecutiveSuccesses: 1,
       firstFailureAt: null,
     });
-    await processor.process(job(m.id));
-    expect((await reload(m.id)).status).toBe('UP');
   });
 
   it('skips a paused monitor without checking and drops its scheduler', async () => {
@@ -213,6 +219,120 @@ describe('CheckProcessor', () => {
     const stale = results.filter((r) => r.outcome === 'recorded' && r.stale).length;
     expect(monitor.consecutiveFailures).toBe(2 - stale);
     expect(monitor.status).toBe(stale ? 'UP' : 'DOWN');
+  });
+});
+
+const incidentsOf = (monitorId: string) =>
+  w.dataSource.getRepository(Incident).find({ where: { monitorId }, order: { startedAt: 'ASC' } });
+const eventsOf = (incidentId: string) =>
+  w.dataSource
+    .getRepository(IncidentEvent)
+    .find({ where: { incidentId }, order: { createdAt: 'ASC', eventType: 'ASC' } });
+
+describe('incidents (spec §9, thresholds 2/2)', () => {
+  it('F,F opens one incident started at the first failure, caused by its error', async () => {
+    const m = await createMonitor({ status: MonitorStatus.UP });
+    w.http.check.mockResolvedValueOnce(failed({ errorMessage: 'first: connection refused' }));
+    expect(await processor.process(job(m.id))).toMatchObject({ transition: null });
+    w.http.check.mockResolvedValueOnce(failed({ errorMessage: 'second: timeout' }));
+    const second = await processor.process(job(m.id));
+
+    const [incident, ...more] = await incidentsOf(m.id);
+    expect(more).toHaveLength(0);
+    const [first, last] = await checksOf(m.id);
+    expect(incident).toMatchObject({
+      workspaceId: m.workspaceId,
+      title: 'Payment API is down',
+      status: IncidentStatus.OPEN,
+      severity: 'MINOR',
+      cause: 'first: connection refused',
+      startedAt: first!.checkedAt,
+      resolvedAt: null,
+      durationSeconds: null,
+    });
+    expect(second).toMatchObject({
+      statusChange: { from: 'UP', to: 'DOWN' },
+      transition: { type: 'OPENED', incidentId: incident!.id, durationSeconds: null },
+    });
+    expect(
+      (await eventsOf(incident!.id)).map((e) => [e.eventType, e.message, e.createdAt]),
+    ).toEqual([
+      ['CHECK_FAILED', 'first: connection refused', first!.checkedAt],
+      ['FAILURE_CONFIRMED', '2 consecutive failed checks', last!.checkedAt],
+      ['INCIDENT_OPENED', 'Incident opened: first: connection refused', last!.checkedAt],
+    ]);
+  });
+
+  it('more failures add nothing; S,S resolves at the second success with its duration', async () => {
+    const m = await createMonitor({ status: MonitorStatus.UP });
+    w.http.check.mockResolvedValue(failed());
+    for (let i = 0; i < 4; i++) await processor.process(job(m.id));
+    w.http.check.mockResolvedValue(ok());
+    const s1 = await processor.process(job(m.id));
+    const s2 = await processor.process(job(m.id));
+
+    const [incident, ...more] = await incidentsOf(m.id);
+    expect(more).toHaveLength(0);
+    const checks = await checksOf(m.id);
+    const resolvedAt = checks.at(-1)!.checkedAt;
+    expect(incident).toMatchObject({
+      status: IncidentStatus.RESOLVED,
+      resolvedAt,
+      durationSeconds: Math.round((resolvedAt.getTime() - checks[0]!.checkedAt.getTime()) / 1000),
+    });
+    expect(s1).toMatchObject({ transition: null, statusChange: null });
+    expect(s2).toMatchObject({
+      statusChange: { from: 'DOWN', to: 'UP' },
+      transition: { type: 'RESOLVED', incidentId: incident!.id },
+    });
+    expect((await eventsOf(incident!.id)).map((e) => e.eventType)).toEqual([
+      'CHECK_FAILED',
+      'FAILURE_CONFIRMED',
+      'INCIDENT_OPENED',
+      'SERVICE_RECOVERED',
+      'INCIDENT_RESOLVED',
+    ]);
+    expect(await reload(m.id)).toMatchObject({ status: 'UP', consecutiveSuccesses: 2 });
+  });
+
+  it('escalates to MAJOR on a failure more than 15 minutes after the start', async () => {
+    const m = await createMonitor({ status: MonitorStatus.UP });
+    w.http.check.mockResolvedValue(failed());
+    await processor.process(job(m.id));
+    await processor.process(job(m.id));
+    const [incident] = await incidentsOf(m.id);
+    await w.dataSource
+      .getRepository(Incident)
+      .update(incident!.id, { startedAt: new Date(Date.now() - 16 * 60_000) });
+    await processor.process(job(m.id));
+    expect((await incidentsOf(m.id))[0]).toMatchObject({ severity: 'MAJOR', status: 'OPEN' });
+  });
+
+  it('a DOWN monitor without an incident (Phase 3 data) opens one on its next failure', async () => {
+    const firstFailureAt = new Date(Date.now() - 10 * 60_000);
+    const m = await createMonitor({
+      status: MonitorStatus.DOWN,
+      consecutiveFailures: 5,
+      firstFailureAt,
+    });
+    w.http.check.mockResolvedValue(failed());
+    const result = await processor.process(job(m.id));
+    expect(result).toMatchObject({ statusChange: null, transition: { type: 'OPENED' } });
+    expect((await incidentsOf(m.id))[0]).toMatchObject({
+      status: 'OPEN',
+      startedAt: firstFailureAt,
+    });
+  });
+
+  it('never opens two incidents for one monitor under concurrent failures', async () => {
+    const m = await createMonitor({
+      status: MonitorStatus.UP,
+      consecutiveFailures: 1,
+      firstFailureAt: new Date(),
+    });
+    w.http.check.mockResolvedValue(failed());
+    await Promise.all(Array.from({ length: 5 }, () => processor.process(job(m.id))));
+    expect(await incidentsOf(m.id)).toHaveLength(1);
   });
 });
 

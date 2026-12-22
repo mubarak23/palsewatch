@@ -13,7 +13,7 @@ import {
 import { DataSource, Repository } from 'typeorm';
 import { RESPONDED, p95Sql, rangeWindow, uptimeSql } from '../checks/ranges';
 import { Incident } from '../database/entities';
-import { toIncidentItem } from '../incidents/incident-item';
+import { type IncidentWithMonitor, toIncidentItem } from '../incidents/incident-item';
 
 /** Checks of every monitor in workspace $1, in the window [$2, $3]. */
 const WORKSPACE_CHECKS = `
@@ -102,9 +102,7 @@ export class DashboardService {
       order: { startedAt: 'DESC', id: 'DESC' },
       take: limit,
     });
-    return rows.map((i) =>
-      toIncidentItem(i as Incident & { monitor: NonNullable<Incident['monitor']> }),
-    );
+    return rows.map((i) => toIncidentItem(i as IncidentWithMonitor));
   }
 
   /**

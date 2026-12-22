@@ -23,6 +23,7 @@ import { DataSource, Repository } from 'typeorm';
 import { offsetOf, paginated } from '../common/dto/pagination.dto';
 import { withTimeout } from '../common/utils/with-timeout';
 import { Monitor } from '../database/entities';
+import { resolveOnPause } from '../monitoring/incident-engine.service';
 import { BlockedTargetError, TargetResolutionError } from '../monitoring/safe-http/guard';
 import { TargetGuardService } from '../monitoring/safe-http/target-guard.service';
 import { REDIS } from '../redis/redis.module';
@@ -224,11 +225,16 @@ export class MonitorsService {
 
   async pause(workspaceId: string, id: string): Promise<MonitorDto> {
     const monitor = await this.findEntity(workspaceId, id);
-    await this.monitors.update(monitor.id, {
-      status: MonitorStatus.PAUSED,
-      consecutiveFailures: 0,
-      consecutiveSuccesses: 0,
-      firstFailureAt: null,
+    // The UPDATE locks the row, so an in-flight check either commits first (and its incident
+    // is resolved here) or sees PAUSED and discards its result.
+    await this.monitors.manager.transaction(async (tx) => {
+      await tx.getRepository(Monitor).update(monitor.id, {
+        status: MonitorStatus.PAUSED,
+        consecutiveFailures: 0,
+        consecutiveSuccesses: 0,
+        firstFailureAt: null,
+      });
+      await resolveOnPause(tx, monitor.id, new Date());
     });
     await this.schedule('remove', id, () => this.scheduler.remove(id));
     return this.get(workspaceId, id);

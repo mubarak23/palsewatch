@@ -146,6 +146,20 @@ Agreed before starting: the incident-engine stub flips DOWN/UP only after `INCID
 - **UTC days in the uptime bar** are formatted as calendar dates (`formatDay`) and labelled "(UTC)". `new Date('YYYY-MM-DD')` is UTC midnight, which showed the previous day west of UTC.
 - **Live check** (dev stack, re-seeded demo account, requests through the Next.js proxy as the browser makes them): every metrics, uptime and dashboard endpoint returned populated data for all ranges; the dashboard and monitor pages rendered for each range. Range ↔ URL sync and back/forward are covered by the existing `?range=` component tests; a browser run comes with Playwright in Phase 6.
 
+## Phase 5
+
+### Part 1: incident engine, incidents API and pages
+
+- **Engine** (`monitoring/incident-engine.service.ts`): `planCheckResult` is the pure decision from spec §9 (unit-tested with the spec's sequences); `IncidentEngine.evaluate` writes it inside the check processor's transaction, with the monitor row locked, and returns the status change plus an `OPENED`/`RESOLVED` transition for Part 2's alerts.
+- **Times are check times:** `startedAt` is the streak's first failed check, `resolvedAt` the check that reached the recovery threshold, so `durationSeconds` is exact. Timeline events use the time of the check that caused them.
+- **Cause** is the streak's **first** error message (looked up from that check), used for the incident and its CHECK_FAILED and INCIDENT_OPENED events.
+- **Severity** escalates MINOR → MAJOR on a failure more than 15 minutes after the start, as in the spec. There is no event type for it, so it adds no timeline event.
+- **Pausing resolves an open incident** in the same transaction as the status change, with an INCIDENT_RESOLVED event "Resolved: monitor paused" (`metadata.reason = 'paused'`) and no recovery alert, so paused monitors don't keep incidents open forever.
+- **Phase 3/4 data heals itself:** a DOWN monitor without an incident opens one on its next failure (started at its stored `first_failure_at`) and goes UP on its next success. The Phase 3 stub's "DOWN needs 2 successes" rule now applies only to resolving an incident.
+- **`GET /incidents`** is newest first (`started_at DESC, id DESC`) with `status`, `monitorId` (UUID, else 400) and `from`/`to` on `started_at`. **`GET /incidents/:id`** adds `checksDuring`: failed checks from start to resolve (or now), newest first, at most 50. **`GET /incidents/:id/events`** is oldest first; events written together share a timestamp, and the `incident_event_type` enum is declared in lifecycle order, so `ORDER BY created_at, event_type` keeps them in the right order.
+- **Web:** `/incidents` (All/Open/Resolved tabs in `?status=`, page in `?page=`, durations of open incidents count every second) and `/incidents/[id]` (summary, timeline, failed checks opening the existing diagnostics sheet). `partial` mocking now only covers alerts and the public status page.
+- **Live check** (dev stack, throwaway account): a monitor expecting 201 from example.com opened an incident at its second failure (31 s), resolved 2 successes after the fix (duration 90 s, first failure → second success), and a second incident was resolved by pausing.
+
 ## Open
 
 - **SSE transport** (spec §6.2): default plan is to stream through the Next.js rewrite. Revisit if the hosting platform buffers it.

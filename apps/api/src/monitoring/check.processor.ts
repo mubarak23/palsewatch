@@ -9,7 +9,11 @@ import { Monitor, MonitorCheck } from '../database/entities';
 import { MonitorSchedulerService } from '../monitors/monitor-scheduler.service';
 import { type CheckJobData, MONITOR_CHECKS_QUEUE } from '../queues/queues.constants';
 import { SafeHttpClient } from './safe-http/safe-http-client.service';
-import { IncidentEngine, type StatusChange } from './incident-engine.service';
+import {
+  IncidentEngine,
+  type IncidentTransition,
+  type StatusChange,
+} from './incident-engine.service';
 
 export type CheckJobResult =
   | { outcome: 'skipped'; reason: 'missing' | 'paused' }
@@ -18,6 +22,7 @@ export type CheckJobResult =
       checkId: string;
       result: CheckResult;
       statusChange: StatusChange | null;
+      transition: IncidentTransition | null;
       stale: boolean;
     };
 
@@ -91,14 +96,21 @@ export class CheckProcessor extends WorkerHost {
       // move last_checked_at backwards or replay an old result into the streaks.
       const stale = !!locked.lastCheckedAt && locked.lastCheckedAt > checkedAt;
       let statusChange: StatusChange | null = null;
+      let transition: IncidentTransition | null = null;
       if (!stale) {
-        statusChange = this.engine.evaluate(locked, outcome.result, checkedAt);
+        ({ statusChange, transition } = await this.engine.evaluate(
+          tx,
+          locked,
+          outcome.result,
+          checkedAt,
+          outcome.errorMessage,
+        ));
         locked.lastCheckedAt = checkedAt;
         locked.lastResponseTimeMs = outcome.responseTimeMs;
         locked.lastHttpStatus = outcome.httpStatus;
         await tx.getRepository(Monitor).save(locked);
       }
-      return { kind: 'recorded' as const, check, statusChange, stale };
+      return { kind: 'recorded' as const, check, statusChange, transition, stale };
     });
 
     if (recorded.kind === 'skipped') {
@@ -106,11 +118,17 @@ export class CheckProcessor extends WorkerHost {
       return { outcome: 'skipped', reason: recorded.reason };
     }
 
-    // 4. After commit. TODO(Phase 5): publish SSE events and enqueue alert notifications.
+    // 4. After commit. TODO(Phase 5 Parts 2-3): enqueue alerts and publish SSE events.
     if (recorded.statusChange) {
       this.logger.log(
         { monitorId, ...recorded.statusChange },
         `Monitor ${monitor.name} is ${recorded.statusChange.to}`,
+      );
+    }
+    if (recorded.transition) {
+      this.logger.log(
+        { monitorId, ...recorded.transition },
+        `Incident ${recorded.transition.type.toLowerCase()} for ${monitor.name}`,
       );
     }
     return {
@@ -118,6 +136,7 @@ export class CheckProcessor extends WorkerHost {
       checkId: recorded.check.id,
       result: outcome.result,
       statusChange: recorded.statusChange,
+      transition: recorded.transition,
       stale: recorded.stale,
     };
   }
