@@ -1,6 +1,6 @@
 'use client';
 
-import type { MetricsRange } from '@pulsewatch/shared';
+import { METRICS_BUCKET_SECONDS, type MetricsRange } from '@pulsewatch/shared';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Siren } from 'lucide-react';
 import Link from 'next/link';
@@ -18,6 +18,7 @@ import { METRICS_RANGES, RangeSelect } from '@/features/dashboard/range-select';
 import { parseEnumParam, useUrlState } from '@/hooks/use-url-state';
 import { ApiError } from '@/lib/api-client';
 import { formatUptime } from '@/lib/format';
+import { cn } from '@/lib/utils';
 import { qk } from '@/lib/query-keys';
 import { monitorsApi } from './api';
 import { ChecksTable } from './checks-table';
@@ -108,10 +109,19 @@ export function MonitorDetailsView({ id }: { id: string }) {
             <ErrorState compact onRetry={() => void metrics.refetch()} />
           ) : !metrics.data ? (
             <Skeleton className="h-[300px] w-full" />
-          ) : metrics.data.series.length === 0 ? (
+          ) : metrics.data.totalChecks === 0 ? (
             <EmptyState title="No checks in this range" className="h-[300px] border-0" />
           ) : (
-            <ResponseTimeChart data={metrics.data.series} range={range} secondary="maxMs" />
+            // While another range loads, the previous one stays visible (dimmed) and keeps
+            // its own axis labels.
+            <div className={cn('transition-opacity', metrics.isPlaceholderData && 'opacity-50')}>
+              <ResponseTimeChart
+                data={metrics.data.series}
+                range={metrics.data.range}
+                secondary="maxMs"
+                connectNulls={m.intervalSeconds > METRICS_BUCKET_SECONDS[metrics.data.range]}
+              />
+            </div>
           )}
         </CardContent>
       </Card>

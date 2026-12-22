@@ -124,7 +124,7 @@ describe('charts', () => {
     );
     const bars = screen.getAllByRole('listitem');
     expect(bars.map((b) => b.dataset.tone)).toEqual(['none', 'degraded', 'up']);
-    expect(bars[1]).toHaveAccessibleName('Dec 12, 2026: 97.50% uptime');
+    expect(bars[1]).toHaveAccessibleName('Dec 12, 2026 (UTC): 97.50% uptime');
   });
 
   it('Sparkline handles data and no data', () => {

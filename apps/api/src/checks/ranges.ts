@@ -1,16 +1,21 @@
-import type { MetricsRange } from '@pulsewatch/shared';
+import { METRICS_BUCKET_SECONDS, type MetricsRange } from '@pulsewatch/shared';
 
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
+const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-
-/** Range length and chart bucket size per range (spec §6.5). */
-export const RANGE_SPECS: Record<MetricsRange, { rangeMs: number; bucketMs: number }> = {
-  '1h': { rangeMs: HOUR, bucketMs: MINUTE },
-  '24h': { rangeMs: DAY, bucketMs: 15 * MINUTE },
-  '7d': { rangeMs: 7 * DAY, bucketMs: 2 * HOUR },
-  '30d': { rangeMs: 30 * DAY, bucketMs: 6 * HOUR },
+const RANGE_MS: Record<MetricsRange, number> = {
+  '1h': HOUR,
+  '24h': DAY,
+  '7d': 7 * DAY,
+  '30d': 30 * DAY,
 };
+
+/** Range length and chart bucket size per range (spec §6.5; buckets shared with the web app). */
+export const RANGE_SPECS = Object.fromEntries(
+  (Object.keys(RANGE_MS) as MetricsRange[]).map((r) => [
+    r,
+    { rangeMs: RANGE_MS[r], bucketMs: METRICS_BUCKET_SECONDS[r] * 1000 },
+  ]),
+) as Record<MetricsRange, { rangeMs: number; bucketMs: number }>;
 
 export interface RangeWindow {
   /** Start of the first bucket (inclusive). */

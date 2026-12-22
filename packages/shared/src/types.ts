@@ -274,3 +274,11 @@ export interface PublicStatusDto {
 /** Ranges accepted by `GET /monitors/:id/metrics` and `GET /dashboard/*` (spec §6.3, §6.5). */
 export const METRICS_RANGES = ['1h', '24h', '7d', '30d'] as const satisfies readonly MetricsRange[];
 export const DASHBOARD_RANGES = ['24h', '7d', '30d'] as const satisfies readonly DashboardRange[];
+
+/** Chart bucket size per range, in seconds (spec §6.5): 1 min, 15 min, 2 h, 6 h. */
+export const METRICS_BUCKET_SECONDS: Record<MetricsRange, number> = {
+  '1h': 60,
+  '24h': 15 * 60,
+  '7d': 2 * 3600,
+  '30d': 6 * 3600,
+};

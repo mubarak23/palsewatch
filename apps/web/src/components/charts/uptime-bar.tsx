@@ -1,7 +1,7 @@
 'use client';
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { formatDate } from '@/lib/date';
+import { formatDay } from '@/lib/date';
 import { formatUptime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -28,7 +28,7 @@ const TONE_CLASS: Record<UptimeTone, string> = {
   none: 'bg-muted',
 };
 
-/** One bar per day (typically 90), oldest on the left, each with a tooltip. */
+/** One bar per UTC day (typically 90), oldest on the left, each with a tooltip. */
 export function UptimeBar({ days, className }: { days: UptimeDay[]; className?: string }) {
   const first = days[0];
   const last = days[days.length - 1];
@@ -42,7 +42,7 @@ export function UptimeBar({ days, className }: { days: UptimeDay[]; className?: 
       >
         {days.map((day) => {
           const tone = uptimeTone(day.uptimePercentage);
-          const label = `${formatDate(day.date)}: ${
+          const label = `${formatDay(day.date)} (UTC): ${
             day.uptimePercentage === null
               ? 'No data'
               : `${formatUptime(day.uptimePercentage)} uptime`
@@ -62,7 +62,7 @@ export function UptimeBar({ days, className }: { days: UptimeDay[]; className?: 
                 />
               </TooltipTrigger>
               <TooltipContent>
-                <p className="font-medium">{formatDate(day.date)}</p>
+                <p className="font-medium">{formatDay(day.date)} (UTC)</p>
                 <p>
                   {day.uptimePercentage === null
                     ? 'No data'

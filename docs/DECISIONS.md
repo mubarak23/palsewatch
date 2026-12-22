@@ -137,6 +137,15 @@ Agreed before starting: the incident-engine stub flips DOWN/UP only after `INCID
 - **Seed:** 30 days of checks every 5 minutes (8,640 per monitor), the maximum retention, so every range has data. Run it with `pnpm --filter api seed`; it only replaces the demo account.
 - **Acceptance test** (`dashboard/seeded-numbers.int-spec.ts`): seeds at a fixed clock, then compares every metrics, uptime and dashboard result with values computed in plain JS from the raw rows, using the bucket sizes copied from the spec's table, not the services' SQL.
 
+### Part 3: frontend on real data and acceptance
+
+- **`partial` MSW mode now only mocks incidents** (Phase 5), alerts and the public status page. Metrics, uptime and all dashboard endpoints go to the real API.
+- **Chart gaps vs joined lines.** The API returns every bucket, so the time axis is evenly spaced. On the monitor page the line breaks at empty buckets only when the monitor's interval is no longer than the bucket size (e.g. a 60 s monitor on the 24h view), where an empty bucket is a real gap such as a pause. Otherwise (a 5-minute monitor on the 1h view, where most 1-minute buckets are empty by design) the line joins across them. The dashboard mixes intervals, so it always joins. Bucket sizes are `METRICS_BUCKET_SECONDS` in `@pulsewatch/shared`, used by both the API and the web app.
+- **Empty states** now check for data, not for an empty series (the series is never empty any more): the monitor chart uses `totalChecks === 0`, the dashboard chart "every bucket has no response time".
+- **Range changes:** the previous range's data stays on screen, dimmed, until the new range loads, and keeps its own axis labels (from the response's `range` on the monitor page, from the last loaded range on the dashboard).
+- **UTC days in the uptime bar** are formatted as calendar dates (`formatDay`) and labelled "(UTC)". `new Date('YYYY-MM-DD')` is UTC midnight, which showed the previous day west of UTC.
+- **Live check** (dev stack, re-seeded demo account, requests through the Next.js proxy as the browser makes them): every metrics, uptime and dashboard endpoint returned populated data for all ranges; the dashboard and monitor pages rendered for each range. Range ↔ URL sync and back/forward are covered by the existing `?range=` component tests; a browser run comes with Playwright in Phase 6.
+
 ## Open
 
 - **SSE transport** (spec §6.2): default plan is to stream through the Next.js rewrite. Revisit if the hosting platform buffers it.

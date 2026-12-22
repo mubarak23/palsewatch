@@ -12,6 +12,15 @@ export function formatDate(date: string | Date): string {
   return format(new Date(date), 'MMM d, yyyy');
 }
 
+/**
+ * "Dec 1, 2026" for a calendar day (`YYYY-MM-DD`, e.g. a UTC day from the API). Parsed as a
+ * local date: `new Date('2026-12-01')` is UTC midnight, which shows as Nov 30 west of UTC.
+ */
+export function formatDay(day: string): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return format(new Date(y!, m! - 1, d!), 'MMM d, yyyy');
+}
+
 /** Axis tick label sized to the chart range. */
 export function formatChartTick(date: string | Date, range: ChartRange): string {
   const d = new Date(date);

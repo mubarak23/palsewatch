@@ -3,6 +3,7 @@
 import type { DashboardRange } from '@pulsewatch/shared';
 import { Activity, CheckCircle2, Gauge, Plus, Siren } from 'lucide-react';
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
 import { ResponseTimeChart } from '@/components/charts/response-time-chart';
 import { EmptyState } from '@/components/feedback/empty-state';
 import { ErrorState } from '@/components/feedback/error-state';
@@ -11,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { parseEnumParam, useUrlState } from '@/hooks/use-url-state';
 import { formatMs, formatUptime } from '@/lib/format';
+import { cn } from '@/lib/utils';
 import { useDashboardOverview, useResponseTimes } from './hooks';
 import { LatestChecks } from './latest-checks';
 import { MonitorStatusTable } from './monitor-status-table';
@@ -31,6 +33,11 @@ const newMonitorButton = (
 
 function ResponseTimeWidget({ range }: { range: DashboardRange }) {
   const series = useResponseTimes(range);
+  // While a new range loads, the previous data stays (dimmed) with its own axis labels.
+  const [shownRange, setShownRange] = useState(range);
+  useEffect(() => {
+    if (series.data && !series.isPlaceholderData) setShownRange(range);
+  }, [series.data, series.isPlaceholderData, range]);
   return (
     <WidgetCard title="Response time (all monitors)">
       {series.isError && !series.data ? (
@@ -42,12 +49,14 @@ function ResponseTimeWidget({ range }: { range: DashboardRange }) {
         />
       ) : !series.data ? (
         <Skeleton className="h-[300px] w-full" />
-      ) : series.data.series.length === 0 ? (
+      ) : series.data.series.every((p) => p.avgMs === null) ? (
         <p className="flex h-[300px] items-center justify-center text-sm text-muted-foreground">
-          No checks in this range.
+          No response times in this range.
         </p>
       ) : (
-        <ResponseTimeChart data={series.data.series} range={range} />
+        <div className={cn('transition-opacity', series.isPlaceholderData && 'opacity-50')}>
+          <ResponseTimeChart data={series.data.series} range={shownRange} />
+        </div>
       )}
     </WidgetCard>
   );

@@ -59,11 +59,17 @@ export function ResponseTimeChart({
   range,
   height = 300,
   secondary = 'p95Ms',
+  connectNulls = true,
 }: {
   data: ResponseTimePoint[];
   range: ChartRange;
   height?: number;
   secondary?: 'p95Ms' | 'maxMs';
+  /**
+   * Draw lines across empty buckets. Turn off only when every bucket should hold a check,
+   * so an empty one is a real gap (e.g. the monitor was paused).
+   */
+  connectNulls?: boolean;
 }) {
   const rows: Row[] = data.map((d) => ({
     ...d,
@@ -105,7 +111,7 @@ export function ResponseTimeChart({
             stroke="var(--chart-2)"
             strokeWidth={2}
             fill="url(#pw-avg-fill)"
-            connectNulls
+            connectNulls={connectNulls}
             isAnimationActive={false}
           />
           <Line
@@ -116,7 +122,7 @@ export function ResponseTimeChart({
             strokeWidth={1.5}
             strokeDasharray="4 4"
             dot={false}
-            connectNulls
+            connectNulls={connectNulls}
             isAnimationActive={false}
           />
           {hasFailures && (
