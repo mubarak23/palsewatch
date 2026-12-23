@@ -159,6 +159,7 @@ export function planCheckResult(
 export interface IncidentTransition {
   type: 'OPENED' | 'RESOLVED';
   incidentId: string;
+  title: string;
   durationSeconds: number | null;
 }
 
@@ -213,7 +214,12 @@ export class IncidentEngine {
         }),
       );
       events.unshift(...openingEvents(plan.open, cause));
-      transition = { type: 'OPENED', incidentId: incident.id, durationSeconds: null };
+      transition = {
+        type: 'OPENED',
+        incidentId: incident.id,
+        title: incident.title,
+        durationSeconds: null,
+      };
     }
     if (incident && plan.escalate) {
       await incidents.update(incident.id, { severity: IncidentSeverity.MAJOR });
@@ -227,6 +233,7 @@ export class IncidentEngine {
       transition = {
         type: 'RESOLVED',
         incidentId: incident.id,
+        title: incident.title,
         durationSeconds: plan.resolve.durationSeconds,
       };
     }
@@ -268,7 +275,7 @@ export async function resolveOnPause(
   tx: EntityManager,
   monitorId: string,
   now: Date,
-): Promise<string | null> {
+): Promise<{ id: string; durationSeconds: number } | null> {
   const incidents = tx.getRepository(Incident);
   const open = await incidents.findOneBy({ monitorId, status: IncidentStatus.OPEN });
   if (!open) return null;
@@ -285,5 +292,5 @@ export async function resolveOnPause(
     metadata: { reason: 'paused' },
     createdAt: now,
   });
-  return open.id;
+  return { id: open.id, durationSeconds };
 }

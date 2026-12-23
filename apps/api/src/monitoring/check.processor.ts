@@ -14,6 +14,8 @@ import {
   MONITOR_CHECKS_QUEUE,
   NOTIFICATIONS_QUEUE,
 } from '../queues/queues.constants';
+import { EventPublisher } from '../realtime/event-publisher.service';
+import { checkEvents } from '../realtime/live-events';
 import { SafeHttpClient } from './safe-http/safe-http-client.service';
 import {
   IncidentEngine,
@@ -49,6 +51,7 @@ export class CheckProcessor extends WorkerHost {
     private readonly engine: IncidentEngine,
     private readonly scheduler: MonitorSchedulerService,
     @InjectQueue(NOTIFICATIONS_QUEUE) private readonly notifications: Queue<DeliverJobData>,
+    private readonly events: EventPublisher,
   ) {
     super();
   }
@@ -122,7 +125,15 @@ export class CheckProcessor extends WorkerHost {
         locked.lastHttpStatus = outcome.httpStatus;
         await tx.getRepository(Monitor).save(locked);
       }
-      return { kind: 'recorded' as const, check, statusChange, transition, deliveryIds, stale };
+      return {
+        kind: 'recorded' as const,
+        check,
+        status: locked.status,
+        statusChange,
+        transition,
+        deliveryIds,
+        stale,
+      };
     });
 
     if (recorded.kind === 'skipped') {
@@ -130,12 +141,27 @@ export class CheckProcessor extends WorkerHost {
       return { outcome: 'skipped', reason: recorded.reason };
     }
 
-    // 4. After commit: queue the alerts (if this fails, maintenance re-queues them).
-    //    TODO(Phase 5 Part 3): publish SSE events.
+    // 4. After commit: queue the alerts (if this fails, maintenance re-queues them), then
+    //    publish live events (best effort). A stale result changed nothing the UI shows.
     try {
       await enqueueDeliveries(this.notifications, recorded.deliveryIds, this.retryDelayMs);
     } catch (err) {
       this.logger.error({ err, deliveryIds: recorded.deliveryIds }, 'Could not queue alerts');
+    }
+    if (!recorded.stale) {
+      await this.events.publishAll(
+        monitor.workspaceId,
+        checkEvents({
+          monitorId,
+          result: outcome.result,
+          httpStatus: outcome.httpStatus,
+          responseTimeMs: outcome.responseTimeMs,
+          checkedAt,
+          status: recorded.status,
+          statusChange: recorded.statusChange,
+          transition: recorded.transition,
+        }),
+      );
     }
     if (recorded.statusChange) {
       this.logger.log(

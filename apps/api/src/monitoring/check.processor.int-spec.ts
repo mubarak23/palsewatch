@@ -1,5 +1,6 @@
 import { CheckErrorType, CheckResult, IncidentStatus, MonitorStatus } from '@pulsewatch/shared';
 import type { Job } from 'bullmq';
+import type Redis from 'ioredis';
 import {
   Incident,
   IncidentEvent,
@@ -10,6 +11,8 @@ import {
 } from '../database/entities';
 import { MonitorSchedulerService } from '../monitors/monitor-scheduler.service';
 import type { CheckJobData } from '../queues/queues.constants';
+import { EventPublisher } from '../realtime/event-publisher.service';
+import { REDIS } from '../redis/redis.module';
 import { createTestWorker, type TestWorker } from '../test/worker';
 import { CheckProcessor } from './check.processor';
 import type { CheckOutcome } from './safe-http/client';
@@ -293,6 +296,108 @@ describe('incidents (spec §9, thresholds 2/2)', () => {
       'INCIDENT_RESOLVED',
     ]);
     expect(await reload(m.id)).toMatchObject({ status: 'UP', consecutiveSuccesses: 2 });
+  });
+
+  describe('live events (published after commit)', () => {
+    let publish: jest.SpyInstance;
+    beforeEach(() => {
+      publish = jest.spyOn(w.moduleRef.get(EventPublisher), 'publish');
+    });
+    afterEach(() => publish.mockRestore());
+    const published = () =>
+      publish.mock.calls.map(
+        ([ws, event, data]) => ({ ws, event, data }) as Record<string, unknown>,
+      );
+
+    it('publishes monitor.checked for every recorded check', async () => {
+      const m = await createMonitor({ status: MonitorStatus.UP });
+      w.http.check.mockResolvedValue(ok({ responseTimeMs: 140 }));
+      await processor.process(job(m.id));
+      const [check] = await checksOf(m.id);
+      expect(published()).toEqual([
+        {
+          ws: m.workspaceId,
+          event: 'monitor.checked',
+          data: {
+            monitorId: m.id,
+            result: 'SUCCESS',
+            httpStatus: 200,
+            responseTimeMs: 140,
+            checkedAt: check!.checkedAt.toISOString(),
+            status: 'UP',
+          },
+        },
+      ]);
+    });
+
+    it('publishes the check, status change and opened incident in that order', async () => {
+      const m = await createMonitor({ status: MonitorStatus.UP });
+      w.http.check.mockResolvedValue(failed());
+      await processor.process(job(m.id));
+      publish.mockClear();
+      await processor.process(job(m.id));
+
+      const [incident] = await incidentsOf(m.id);
+      expect(published().map((p) => p.event)).toEqual([
+        'monitor.checked',
+        'monitor.status_changed',
+        'incident.opened',
+      ]);
+      expect(published()[0]!.data).toMatchObject({ result: 'FAILURE', status: 'DOWN' });
+      expect(published()[1]!.data).toEqual({ monitorId: m.id, from: 'UP', to: 'DOWN' });
+      expect(published()[2]!.data).toEqual({
+        incidentId: incident!.id,
+        monitorId: m.id,
+        title: incident!.title,
+      });
+    });
+
+    it('publishes incident.resolved with its duration on recovery', async () => {
+      const m = await createMonitor({ status: MonitorStatus.UP });
+      w.http.check.mockResolvedValue(failed());
+      await processor.process(job(m.id));
+      await processor.process(job(m.id));
+      w.http.check.mockResolvedValue(ok());
+      await processor.process(job(m.id));
+      publish.mockClear();
+      await processor.process(job(m.id));
+
+      const [incident] = await incidentsOf(m.id);
+      expect(published().map((p) => [p.event, p.data])).toEqual([
+        ['monitor.checked', expect.objectContaining({ status: 'UP' })],
+        ['monitor.status_changed', { monitorId: m.id, from: 'DOWN', to: 'UP' }],
+        [
+          'incident.resolved',
+          { incidentId: incident!.id, monitorId: m.id, durationSeconds: incident!.durationSeconds },
+        ],
+      ]);
+    });
+
+    it('publishes nothing for a stale or skipped check', async () => {
+      const m = await createMonitor({
+        status: MonitorStatus.UP,
+        lastCheckedAt: new Date(Date.now() + 60_000),
+      });
+      w.http.check.mockResolvedValue(ok());
+      expect(await processor.process(job(m.id))).toMatchObject({ stale: true });
+      const paused = await createMonitor({ status: MonitorStatus.PAUSED });
+      await processor.process(job(paused.id));
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('a Redis failure while publishing does not fail the check', async () => {
+      const m = await createMonitor({ status: MonitorStatus.UP });
+      const spy = jest
+        .spyOn(w.moduleRef.get<Redis>(REDIS), 'publish')
+        .mockRejectedValue(new Error('Redis down'));
+      w.http.check.mockResolvedValue(ok());
+      try {
+        expect(await processor.process(job(m.id))).toMatchObject({ outcome: 'recorded' });
+        expect(await checksOf(m.id)).toHaveLength(1);
+      } finally {
+        spy.mockRestore();
+      }
+    });
   });
 
   it('escalates to MAJOR on a failure more than 15 minutes after the start', async () => {

@@ -24,5 +24,8 @@ if (process.env.TEST_DATABASE_URL) {
 process.env.LOG_LEVEL = 'fatal';
 // Alert retries back off from 50 ms instead of 10 s, so 5 attempts finish in under a second.
 process.env.ALERT_RETRY_DELAY_MS = '50';
+// Never send real email from tests, even when the developer's .env has a live Resend key:
+// the email sender falls back to its console transport.
+process.env.RESEND_API_KEY = '';
 // Own BullMQ key space: tests never see or touch the dev worker's queues.
 process.env.BULLMQ_PREFIX = 'pw-test';

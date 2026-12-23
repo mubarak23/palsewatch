@@ -2,7 +2,7 @@ import { cn } from '@/lib/utils';
 
 /**
  * Live-updates connection dot for the topbar: green when the SSE stream is connected,
- * gray while reconnecting. Wired to `useEventStream` in Phase 5.
+ * gray while reconnecting. Driven by `useEventStream` in the app shell.
  */
 export function LiveIndicator({ connected }: { connected: boolean }) {
   const label = connected ? 'Live' : 'Reconnecting';

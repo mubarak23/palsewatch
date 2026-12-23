@@ -12,6 +12,7 @@ import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './health/health.module';
 import { MonitorsModule } from './monitors/monitors.module';
 import { QueuesModule } from './queues/queues.module';
+import { RealtimeModule } from './realtime/realtime.module';
 import { RedisModule } from './redis/redis.module';
 import { WorkspacesModule } from './workspaces/workspaces.module';
 
@@ -34,6 +35,7 @@ import { WorkspacesModule } from './workspaces/workspaces.module';
     DashboardModule,
     IncidentsModule,
     AlertsModule,
+    RealtimeModule,
   ],
   providers: [
     // Order matters: authenticate first so the throttler can track by user id.

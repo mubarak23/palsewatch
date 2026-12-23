@@ -43,7 +43,11 @@ export class JwtAuthGuard implements CanActivate {
     try {
       const payload = await this.jwt.verifyAsync<JwtPayload>(token);
       if (typeof payload.sub !== 'string' || typeof payload.workspaceId !== 'string') return null;
-      return { userId: payload.sub, workspaceId: payload.workspaceId };
+      return {
+        userId: payload.sub,
+        workspaceId: payload.workspaceId,
+        expiresAt: typeof payload.exp === 'number' ? payload.exp * 1000 : undefined,
+      };
     } catch {
       return null;
     }

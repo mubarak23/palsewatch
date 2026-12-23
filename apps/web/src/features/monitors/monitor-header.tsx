@@ -38,8 +38,9 @@ function CopyUrlButton({ url }: { url: string }) {
 }
 
 /**
- * Name, status, URL, chips and actions. "Check now" spins until a newer check shows up
- * (lastCheckedAt changes) or 15 s pass. Phase 5 switches this to the SSE `monitor.checked` event.
+ * Name, status, URL, chips and actions. "Check now" spins until a newer check shows up or
+ * 15 s pass: the `monitor.checked` live event patches lastCheckedAt (the parent polls instead
+ * while the stream is down).
  */
 export function MonitorHeader({
   monitor,

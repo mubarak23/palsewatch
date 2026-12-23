@@ -9,6 +9,7 @@ import { SafeHttpModule } from './monitoring/safe-http/safe-http.module';
 import { MonitorSchedulerModule } from './monitors/monitor-scheduler.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { QueuesModule } from './queues/queues.module';
+import { EventPublisherModule } from './realtime/event-publisher.module';
 import { RedisModule } from './redis/redis.module';
 
 /** Worker (no HTTP). Registers the BullMQ processors: monitor checks, notifications and maintenance. */
@@ -21,6 +22,7 @@ import { RedisModule } from './redis/redis.module';
     SafeHttpModule,
     MonitorSchedulerModule,
     NotificationsModule,
+    EventPublisherModule,
   ],
   providers: [IncidentEngine, CheckProcessor, MaintenanceService, MaintenanceProcessor],
 })

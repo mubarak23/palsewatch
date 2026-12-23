@@ -10,6 +10,15 @@ export const SseEvent = {
 
 export type SseEventName = (typeof SseEvent)[keyof typeof SseEvent];
 
+/**
+ * Sent by the API itself (not published by the worker) right before it closes a stream
+ * because the session cookie expired. The client stops reconnecting.
+ */
+export const SSE_SESSION_EXPIRED = 'session.expired';
+
+export const isSseEventName = (name: unknown): name is SseEventName =>
+  Object.values(SseEvent).includes(name as SseEventName);
+
 export interface SseEventPayloads {
   'monitor.checked': {
     monitorId: string;

@@ -20,6 +20,7 @@ import { ApiError } from '@/lib/api-client';
 import { formatUptime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { qk } from '@/lib/query-keys';
+import { useLiveConnected } from '@/features/realtime/use-event-stream';
 import { monitorsApi } from './api';
 import { ChecksTable } from './checks-table';
 import { useMonitorMetrics, useMonitorUptime } from './hooks';
@@ -32,12 +33,14 @@ export function MonitorDetailsView({ id }: { id: string }) {
   const { searchParams, setParams } = useUrlState();
   const range = parseEnumParam(searchParams.get('range'), RANGE_VALUES, '24h');
   const [waitingForCheck, setWaitingForCheck] = useState(false);
+  const live = useLiveConnected();
 
-  // Poll while a check-now is pending (no SSE until Phase 5).
+  // A check-now result normally arrives as a `monitor.checked` event, which patches this
+  // query; poll only while the live stream is down.
   const monitor = useQuery({
     queryKey: qk.monitors.detail(id),
     queryFn: () => monitorsApi.get(id),
-    refetchInterval: waitingForCheck ? 2000 : false,
+    refetchInterval: waitingForCheck && !live ? 2000 : false,
   });
   const metrics = useMonitorMetrics(id, range);
   const uptime = useMonitorUptime(id);

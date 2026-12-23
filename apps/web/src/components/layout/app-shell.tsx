@@ -2,6 +2,8 @@
 
 import { type ReactNode, useEffect } from 'react';
 import { useLogout, useMe } from '@/features/auth/hooks';
+import { useEventStream } from '@/features/realtime/use-event-stream';
+import { API_MOCKING } from '@/mocks/config';
 import { useUiStore } from '@/stores/ui-store';
 import { AppSidebar } from './app-sidebar';
 import { Topbar } from './topbar';
@@ -18,6 +20,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const logout = useLogout();
   const user = me.data?.user ?? LOADING_USER;
   const slug = me.data?.workspace.slug ?? '';
+  // Live updates need the real API (fully mocked mode has no stream to connect to).
+  const liveConnected = useEventStream({ enabled: API_MOCKING !== 'enabled' });
 
   useEffect(() => {
     void useUiStore.persist.rehydrate();
@@ -36,7 +40,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Topbar
           user={user}
           statusPageSlug={slug}
-          liveConnected={false /* TODO(phase-5): useEventStream() */}
+          liveConnected={liveConnected}
           onLogout={() => logout.mutate()}
         />
         <main id="main-content" tabIndex={-1} className="flex-1 outline-none">

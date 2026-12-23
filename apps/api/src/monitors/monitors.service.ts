@@ -17,6 +17,7 @@ import {
   type MonitorMethod,
   MonitorStatus,
   type Paginated,
+  SseEvent,
 } from '@pulsewatch/shared';
 import type Redis from 'ioredis';
 import { DataSource, Repository } from 'typeorm';
@@ -26,6 +27,7 @@ import { Monitor } from '../database/entities';
 import { resolveOnPause } from '../monitoring/incident-engine.service';
 import { BlockedTargetError, TargetResolutionError } from '../monitoring/safe-http/guard';
 import { TargetGuardService } from '../monitoring/safe-http/target-guard.service';
+import { EventPublisher } from '../realtime/event-publisher.service';
 import { REDIS } from '../redis/redis.module';
 import type { CreateMonitorDto, ListMonitorsQueryDto, UpdateMonitorDto } from './dto/monitor.dto';
 import { MonitorSchedulerService } from './monitor-scheduler.service';
@@ -129,6 +131,7 @@ export class MonitorsService {
     private readonly targetGuard: TargetGuardService,
     private readonly scheduler: MonitorSchedulerService,
     @Inject(REDIS) private readonly redis: Redis,
+    private readonly events: EventPublisher,
   ) {}
 
   async list(workspaceId: string, q: ListMonitorsQueryDto): Promise<Paginated<MonitorDto>> {
@@ -227,16 +230,31 @@ export class MonitorsService {
     const monitor = await this.findEntity(workspaceId, id);
     // The UPDATE locks the row, so an in-flight check either commits first (and its incident
     // is resolved here) or sees PAUSED and discards its result.
-    await this.monitors.manager.transaction(async (tx) => {
+    const now = new Date();
+    const resolved = await this.monitors.manager.transaction(async (tx) => {
       await tx.getRepository(Monitor).update(monitor.id, {
         status: MonitorStatus.PAUSED,
         consecutiveFailures: 0,
         consecutiveSuccesses: 0,
         firstFailureAt: null,
       });
-      await resolveOnPause(tx, monitor.id, new Date());
+      return resolveOnPause(tx, monitor.id, now);
     });
     await this.schedule('remove', id, () => this.scheduler.remove(id));
+    if (monitor.status !== MonitorStatus.PAUSED) {
+      await this.events.publish(workspaceId, SseEvent.MONITOR_STATUS_CHANGED, {
+        monitorId: id,
+        from: monitor.status,
+        to: MonitorStatus.PAUSED,
+      });
+    }
+    if (resolved) {
+      await this.events.publish(workspaceId, SseEvent.INCIDENT_RESOLVED, {
+        incidentId: resolved.id,
+        monitorId: id,
+        durationSeconds: resolved.durationSeconds,
+      });
+    }
     return this.get(workspaceId, id);
   }
 
@@ -246,6 +264,11 @@ export class MonitorsService {
     if (monitor.status === MonitorStatus.PAUSED) {
       await this.monitors.update(monitor.id, { status: MonitorStatus.PENDING });
       await this.schedule('upsert', id, () => this.scheduler.upsert(monitor));
+      await this.events.publish(workspaceId, SseEvent.MONITOR_STATUS_CHANGED, {
+        monitorId: id,
+        from: MonitorStatus.PAUSED,
+        to: MonitorStatus.PENDING,
+      });
     }
     return this.get(workspaceId, id);
   }
