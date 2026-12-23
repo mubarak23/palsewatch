@@ -2,6 +2,7 @@ import {
   CheckResult,
   createMonitorSchema,
   type MetricsRange,
+  methodHasBody,
   type MonitorDto,
   type MonitorMetricsDto,
   MonitorStatus,
@@ -148,6 +149,8 @@ export const monitorHandlers = [
       id: crypto.randomUUID(),
       ...parsed.data,
       expectedBodyContains: parsed.data.expectedBodyContains ?? null,
+      // Same rule as the API: only POST keeps a body.
+      requestBody: methodHasBody(parsed.data.method) ? parsed.data.requestBody || null : null,
       status: MonitorStatus.PENDING,
       sslExpiresAt: null,
       createdAt: now,
@@ -180,6 +183,7 @@ export const monitorHandlers = [
       Object.entries(parsed.data).filter(([, v]) => v !== undefined),
     ) as Partial<MonitorRecord>;
     Object.assign(m, updates, { updatedAt: new Date().toISOString() });
+    if (updates.requestBody === '' || !methodHasBody(m.method)) m.requestBody = null;
     return HttpResponse.json(toMonitorDto(m));
   }),
 

@@ -67,6 +67,12 @@ export class CreateMonitorDto implements CreateMonitorInput {
   @MaxLength(MONITOR_LIMITS.bodyContainsMax)
   expectedBodyContains?: string | null;
 
+  /** POST only; stored as null for other methods. `null` or an empty string clears it. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(MONITOR_LIMITS.requestBodyMax)
+  requestBody?: string | null;
+
   @IsOptional()
   @IsMonitorHeaders()
   headers?: Record<string, string>;

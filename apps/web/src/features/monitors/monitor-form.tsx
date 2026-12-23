@@ -1,7 +1,12 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { MONITOR_LIMITS, type MonitorDto } from '@pulsewatch/shared';
+import {
+  MONITOR_LIMITS,
+  MONITOR_METHODS,
+  methodHasBody,
+  type MonitorDto,
+} from '@pulsewatch/shared';
 import { AlertCircle, ChevronDown, Loader2, Plus, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -30,6 +35,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
 import { ApiError } from '@/lib/api-client';
 import { errorMessage } from '@/lib/form-errors';
 import { cn } from '@/lib/utils';
@@ -65,6 +71,7 @@ export function MonitorForm({ monitor }: { monitor?: MonitorDto }) {
     defaultValues: initial,
   });
   const headers = useFieldArray({ control: form.control, name: 'headers' });
+  const sendsBody = methodHasBody(form.watch('method'));
 
   const handleError = (err: unknown) => {
     if (err instanceof ApiError && err.status === 422) {
@@ -133,8 +140,11 @@ export function MonitorForm({ monitor }: { monitor?: MonitorDto }) {
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
-                      <SelectItem value="GET">GET</SelectItem>
-                      <SelectItem value="HEAD">HEAD</SelectItem>
+                      {MONITOR_METHODS.map((m) => (
+                        <SelectItem key={m} value={m}>
+                          {m}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                   <FormMessage />
@@ -160,6 +170,32 @@ export function MonitorForm({ monitor }: { monitor?: MonitorDto }) {
                 </FormItem>
               )}
             />
+            {sendsBody && (
+              <FormField
+                control={form.control}
+                name="requestBody"
+                render={({ field }) => (
+                  <FormItem className="sm:col-span-6">
+                    <FormLabel>Request body</FormLabel>
+                    <FormControl>
+                      <Textarea
+                        rows={5}
+                        spellCheck={false}
+                        placeholder={'{"ping": true}'}
+                        className="font-mono text-sm"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      Sent with every check, so use an endpoint that is safe to call repeatedly.
+                      JSON bodies are sent as <code>application/json</code>, anything else as plain
+                      text, unless you set a <code>Content-Type</code> header below.
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
             <FormField
               control={form.control}
               name="intervalSeconds"

@@ -184,6 +184,17 @@ Agreed before starting: the incident-engine stub flips DOWN/UP only after `INCID
 - **Tests never send real email:** `int-setup.ts` blanks `RESEND_API_KEY`, because the integration tests load the developer's `.env`.
 - **Live check** (dev stack, throwaway account, all through `:3000`): a monitor on `httpbin.org/status/503` produced `monitor.checked`, `status_changed` PENDING → DOWN and `incident.opened` together at its second failure; after switching to `/status/200`, the first success kept it DOWN, the second sent `status_changed` DOWN → UP and `incident.resolved` (54 s); pausing sent `status_changed` UP → PAUSED. Pings arrived every 25 s.
 
+## After Phase 5
+
+### POST monitors
+
+- **Methods:** GET, HEAD and **POST** (`MONITOR_METHODS`; the `method` column was already `varchar(10)`, so only a new nullable `monitors.request_body text` column was needed). Bodies are at most 10,000 characters.
+- **Body only for POST:** for GET and HEAD the API stores `requestBody` as null, even if one is sent, and switching a monitor away from POST clears it. An empty body is null; a POST without a body is sent with `Content-Length: 0`.
+- **Content-Type:** a user `Content-Type` header wins. Otherwise a body that parses as JSON is sent as `application/json`, anything else as `text/plain; charset=utf-8`.
+- **Redirects follow the Fetch rules:** a 303, or a 301/302 after a POST, continues as a GET without the body; 307/308 repeat the POST with the same body. Every hop still goes through the SSRF guard.
+- POST checks run on every interval, so the form warns to use an endpoint that is safe to call repeatedly.
+- **Live check** (dev stack, throwaway account): a POST monitor on `httpbin.org/post` whose expected body was the echoed marker from its request body succeeded on its first check (200).
+
 ## Open
 
 - **SSE on the production host:** verified through the `next dev` rewrite only. If the host buffers it, point the `EventSource` at the API domain with `withCredentials: true` and a `SameSite=None; Secure` cookie on the shared parent domain (spec §6.2).

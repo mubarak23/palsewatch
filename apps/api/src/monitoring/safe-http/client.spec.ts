@@ -8,11 +8,19 @@ import { type CheckedTarget, checkTarget, type ResolveHost } from './guard';
 
 let server: Server;
 let port: number;
-let lastRequest: { method?: string; headers: IncomingMessage['headers'] } | undefined;
+let lastRequest:
+  { method?: string; path: string; headers: IncomingMessage['headers']; body: string } | undefined;
 
+/** Reads the request body first, so tests can assert what a POST sent. */
 function route(req: IncomingMessage, res: ServerResponse) {
+  const chunks: Buffer[] = [];
+  req.on('data', (c: Buffer) => chunks.push(c));
+  req.on('end', () => handle(req, res, Buffer.concat(chunks).toString('utf8')));
+}
+
+function handle(req: IncomingMessage, res: ServerResponse, body: string) {
   const path = new URL(req.url ?? '/', 'http://x').pathname;
-  lastRequest = { method: req.method, headers: req.headers };
+  lastRequest = { method: req.method, path, headers: req.headers, body };
   const send = (status: number, body = '', headers: Record<string, string> = {}) => {
     res.writeHead(status, { 'content-type': 'text/plain', ...headers });
     res.end(body);
@@ -41,6 +49,9 @@ function route(req: IncomingMessage, res: ServerResponse) {
   if (path === '/loop') return send(302, '', { location: '/loop' });
   if (path === '/moved') return send(301, '', { location: '/ok' });
   if (path === '/see-other') return send(303, '', { location: '/echo' });
+  if (path === '/found-echo') return send(302, '', { location: '/echo' });
+  if (path === '/temporary') return send(307, '', { location: '/echo' });
+  if (path === '/permanent') return send(308, '', { location: '/echo' });
   if (path === '/to-loopback') {
     return send(302, '', { location: `http://127.0.0.1:${port}/ok` });
   }
@@ -197,6 +208,62 @@ describe('safeHttpCheck', () => {
   it('follows redirects, re-resolving relative locations', async () => {
     expect((await check(req('/redirect/3'))).result).toBe(CheckResult.SUCCESS);
     expect((await check(req('/relative'))).result).toBe(CheckResult.SUCCESS);
+  });
+
+  describe('POST', () => {
+    it('sends the body as JSON when it parses as JSON', async () => {
+      const out = await check(req('/echo', { method: 'POST', requestBody: '{"ping":true}' }));
+      expect(out.result).toBe(CheckResult.SUCCESS);
+      expect(lastRequest).toMatchObject({ method: 'POST', body: '{"ping":true}' });
+      expect(lastRequest?.headers['content-type']).toBe('application/json');
+      expect(lastRequest?.headers['content-length']).toBe('13');
+    });
+
+    it('sends other bodies as plain text, and keeps a user Content-Type', async () => {
+      await check(req('/echo', { method: 'POST', requestBody: 'a=1&b=2' }));
+      expect(lastRequest?.headers['content-type']).toBe('text/plain; charset=utf-8');
+
+      await check(
+        req('/echo', {
+          method: 'POST',
+          requestBody: 'a=1&b=2',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        }),
+      );
+      expect(lastRequest?.headers['content-type']).toBe('application/x-www-form-urlencoded');
+      expect(lastRequest?.body).toBe('a=1&b=2');
+    });
+
+    it('sends an empty POST with Content-Length 0 and no Content-Type', async () => {
+      await check(req('/echo', { method: 'POST', requestBody: null }));
+      expect(lastRequest).toMatchObject({ method: 'POST', body: '' });
+      expect(lastRequest?.headers['content-length']).toBe('0');
+      expect(lastRequest?.headers['content-type']).toBeUndefined();
+    });
+
+    it('never sends a body with GET or HEAD', async () => {
+      await check(req('/echo', { method: 'GET', requestBody: 'ignored' }));
+      expect(lastRequest).toMatchObject({ method: 'GET', body: '' });
+      expect(lastRequest?.headers['content-type']).toBeUndefined();
+    });
+
+    it.each([307, 308])('repeats the POST and its body after a %i', async (status) => {
+      const path = status === 307 ? '/temporary' : '/permanent';
+      const out = await check(req(path, { method: 'POST', requestBody: '{"a":1}' }));
+      expect(out.result).toBe(CheckResult.SUCCESS);
+      expect(lastRequest).toMatchObject({ method: 'POST', path: '/echo', body: '{"a":1}' });
+    });
+
+    it.each([
+      [302, '/found-echo'],
+      [301, '/moved'],
+      [303, '/see-other'],
+    ])('turns into a GET without the body after a %i', async (_status, path) => {
+      const out = await check(req(path, { method: 'POST', requestBody: '{"a":1}' }));
+      expect(out.result).toBe(CheckResult.SUCCESS);
+      expect(lastRequest).toMatchObject({ method: 'GET', body: '' });
+      expect(lastRequest?.headers['content-type']).toBeUndefined();
+    });
   });
 
   it('switches to GET after a 303', async () => {

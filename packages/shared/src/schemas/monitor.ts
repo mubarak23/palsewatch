@@ -3,8 +3,11 @@ import { z } from 'zod';
 export const MONITOR_INTERVALS = [30, 60, 300, 600, 1800, 3600, 86400] as const;
 export type MonitorInterval = (typeof MONITOR_INTERVALS)[number];
 
-export const MONITOR_METHODS = ['GET', 'HEAD'] as const;
+export const MONITOR_METHODS = ['GET', 'HEAD', 'POST'] as const;
 export type MonitorMethod = (typeof MONITOR_METHODS)[number];
+
+/** Methods that send a request body (only POST for now). */
+export const methodHasBody = (method: MonitorMethod | undefined): boolean => method === 'POST';
 
 export const MONITOR_LIMITS = {
   nameMax: 100,
@@ -15,6 +18,7 @@ export const MONITOR_LIMITS = {
   defaultIntervalSeconds: 60,
   defaultExpectedStatus: 200,
   bodyContainsMax: 200,
+  requestBodyMax: 10_000,
   maxHeaders: 10,
 } as const;
 
@@ -58,6 +62,8 @@ export const createMonitorSchema = z.object({
     .default(MONITOR_LIMITS.defaultTimeoutMs),
   expectedStatus: z.number().int().min(100).max(599).default(MONITOR_LIMITS.defaultExpectedStatus),
   expectedBodyContains: z.string().max(MONITOR_LIMITS.bodyContainsMax).nullable().optional(),
+  /** Sent with POST checks; ignored (stored as null) for GET and HEAD. */
+  requestBody: z.string().max(MONITOR_LIMITS.requestBodyMax).nullable().optional(),
   headers: monitorHeadersSchema.default({}),
   alertsEnabled: z.boolean().default(true),
   showOnStatusPage: z.boolean().default(true),

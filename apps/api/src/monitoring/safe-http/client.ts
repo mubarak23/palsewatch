@@ -4,6 +4,7 @@ import {
   CheckErrorType,
   CheckResult,
   FORBIDDEN_MONITOR_HEADERS,
+  methodHasBody,
   type MonitorMethod,
 } from '@pulsewatch/shared';
 import { Agent, request } from 'undici';
@@ -46,6 +47,8 @@ export interface CheckRequest {
   timeoutMs: number;
   expectedStatus: number;
   expectedBodyContains: string | null;
+  /** Sent with POST (and re-sent on a 307/308); ignored for GET and HEAD. */
+  requestBody?: string | null;
   headers: Record<string, string>;
 }
 
@@ -88,6 +91,7 @@ export async function safeHttpCheck(
   let resolvedIp: string | undefined;
   let url = req.url;
   let method: MonitorMethod = req.method;
+  let requestBody: string | null = methodHasBody(method) ? (req.requestBody ?? '') : null;
   let agent: Agent | undefined;
 
   const fail = (
@@ -116,7 +120,8 @@ export async function safeHttpCheck(
 
       const res = await request(target.url, {
         method,
-        headers: buildHeaders(req.headers),
+        headers: buildHeaders(req.headers, requestBody),
+        body: requestBody ?? undefined,
         dispatcher: agent,
         signal,
       });
@@ -136,7 +141,15 @@ export async function safeHttpCheck(
           );
         }
         url = new URL(location, target.url).toString();
-        if (res.statusCode === 303) method = 'GET';
+        // Fetch rules: a 303, or a POST's 301/302, becomes a GET without the body;
+        // 307/308 repeat the same method and body.
+        if (
+          res.statusCode === 303 ||
+          ((res.statusCode === 301 || res.statusCode === 302) && method === 'POST')
+        ) {
+          method = 'GET';
+          requestBody = null;
+        }
         continue;
       }
 
@@ -207,15 +220,28 @@ export function pinnedAgent(target: CheckedTarget, timeoutMs: number): Agent {
   });
 }
 
-/** User headers minus Host/Content-Length, plus our User-Agent (users may override it). */
-function buildHeaders(user: Record<string, string>): Record<string, string> {
+/**
+ * User headers minus Host/Content-Length, plus our User-Agent (users may override it).
+ * With a body and no user Content-Type: JSON if the body parses as JSON, else plain text.
+ */
+function buildHeaders(user: Record<string, string>, body: string | null): Record<string, string> {
   const headers: Record<string, string> = { 'user-agent': USER_AGENT, accept: '*/*' };
   for (const [name, value] of Object.entries(user)) {
     const lower = name.toLowerCase();
     if ((FORBIDDEN_MONITOR_HEADERS as readonly string[]).includes(lower)) continue;
     headers[lower] = value;
   }
+  if (body && !headers['content-type']) headers['content-type'] = defaultContentType(body);
   return headers;
+}
+
+export function defaultContentType(body: string): string {
+  try {
+    JSON.parse(body);
+    return 'application/json';
+  } catch {
+    return 'text/plain; charset=utf-8';
+  }
 }
 
 /** Reads at most `limit` bytes, then stops the stream. */

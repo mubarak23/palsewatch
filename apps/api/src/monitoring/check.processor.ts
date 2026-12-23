@@ -74,6 +74,7 @@ export class CheckProcessor extends WorkerHost {
       timeoutMs: monitor.timeoutMs,
       expectedStatus: monitor.expectedStatus,
       expectedBodyContains: monitor.expectedBodyContains,
+      requestBody: monitor.requestBody,
       headers: monitor.headers,
     });
 

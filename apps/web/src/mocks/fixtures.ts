@@ -322,6 +322,7 @@ export function buildMockData(now = Math.floor(Date.now() / MINUTE) * MINUTE): M
       timeoutMs: 10_000,
       expectedStatus: 200,
       expectedBodyContains: null,
+      requestBody: null,
       headers: {},
       alertsEnabled: true,
       showOnStatusPage: p.showOnStatusPage ?? true,

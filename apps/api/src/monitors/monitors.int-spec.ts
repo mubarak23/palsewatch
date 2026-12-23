@@ -50,6 +50,7 @@ describe('POST /api/monitors', () => {
       timeoutMs: 10000,
       expectedStatus: 200,
       expectedBodyContains: null,
+      requestBody: null,
       headers: {},
       alertsEnabled: true,
       showOnStatusPage: true,
@@ -88,6 +89,24 @@ describe('POST /api/monitors', () => {
     });
   });
 
+  it('creates a POST monitor with a request body', async () => {
+    const res = await create(ada, {
+      method: 'POST',
+      requestBody: '{"ping":true}',
+      headers: { 'Content-Type': 'application/json' },
+    }).expect(201);
+    expect(res.body).toMatchObject({ method: 'POST', requestBody: '{"ping":true}' });
+    const row = await t.dataSource.getRepository(Monitor).findOneByOrFail({ id: res.body.id });
+    expect(row.requestBody).toBe('{"ping":true}');
+  });
+
+  it('stores no body for GET/HEAD, or an empty POST body, as null', async () => {
+    expect((await createOk(ada, { method: 'GET', requestBody: 'x' })).requestBody).toBeNull();
+    expect((await createOk(ada, { method: 'HEAD', requestBody: 'x' })).requestBody).toBeNull();
+    expect((await createOk(ada, { method: 'POST', requestBody: '' })).requestBody).toBeNull();
+    expect((await createOk(ada, { method: 'POST' })).requestBody).toBeNull();
+  });
+
   it.each([
     [{ name: '' }, 'name'],
     [{ url: 'not a url' }, 'url'],
@@ -96,7 +115,10 @@ describe('POST /api/monitors', () => {
     [{ timeoutMs: 45000 }, 'timeoutMs'],
     [{ timeoutMs: 500 }, 'timeoutMs'],
     [{ expectedStatus: 99 }, 'expectedStatus'],
-    [{ method: 'POST' }, 'method'],
+    [{ method: 'PUT' }, 'method'],
+    [{ method: 'post' }, 'method'],
+    [{ method: 'POST', requestBody: 'x'.repeat(10_001) }, 'requestBody'],
+    [{ method: 'POST', requestBody: { ping: true } }, 'requestBody'],
     [{ expectedBodyContains: 'x'.repeat(201) }, 'expectedBodyContains'],
     [{ headers: { Host: 'evil.example.com' } }, 'headers'],
     [{ headers: { 'Content-Length': '1' } }, 'headers'],
@@ -310,6 +332,25 @@ describe('GET/PATCH/DELETE /api/monitors/:id', () => {
 
     await as(ada).delete(`/monitors/${id}`).expect(204);
     await as(ada).get(`/monitors/${id}`).expect(404);
+  });
+
+  it('updates the request body, and drops it when the method leaves POST', async () => {
+    const m = await createOk(ada, { method: 'POST', requestBody: 'a' });
+    const edited = await as(ada).patch(`/monitors/${m.id}`, { requestBody: 'b' }).expect(200);
+    expect(edited.body).toMatchObject({ method: 'POST', requestBody: 'b' });
+
+    const cleared = await as(ada).patch(`/monitors/${m.id}`, { requestBody: null }).expect(200);
+    expect(cleared.body.requestBody).toBeNull();
+
+    await as(ada).patch(`/monitors/${m.id}`, { requestBody: 'c' }).expect(200);
+    const toGet = await as(ada).patch(`/monitors/${m.id}`, { method: 'GET' }).expect(200);
+    expect(toGet.body).toMatchObject({ method: 'GET', requestBody: null });
+
+    // A body sent along with GET is ignored too.
+    const ignored = await as(ada)
+      .patch(`/monitors/${m.id}`, { requestBody: 'ignored' })
+      .expect(200);
+    expect(ignored.body.requestBody).toBeNull();
   });
 
   it('re-checks the URL on update', async () => {

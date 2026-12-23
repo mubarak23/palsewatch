@@ -16,6 +16,7 @@ import {
   type MonitorDto,
   type MonitorMethod,
   MonitorStatus,
+  methodHasBody,
   type Paginated,
   SseEvent,
 } from '@pulsewatch/shared';
@@ -47,6 +48,7 @@ interface MonitorRow {
   timeout_ms: number;
   expected_status: number;
   expected_body_contains: string | null;
+  request_body: string | null;
   headers: Record<string, string>;
   alerts_enabled: boolean;
   show_on_status_page: boolean;
@@ -99,6 +101,7 @@ function toDto(r: MonitorRow): MonitorDto {
     timeoutMs: r.timeout_ms,
     expectedStatus: r.expected_status,
     expectedBodyContains: r.expected_body_contains,
+    requestBody: r.request_body,
     headers: r.headers,
     alertsEnabled: r.alerts_enabled,
     showOnStatusPage: r.show_on_status_page,
@@ -178,16 +181,18 @@ export class MonitorsService {
 
   async create(workspaceId: string, dto: CreateMonitorDto): Promise<MonitorDto> {
     await this.assertTargetAllowed(dto.url);
+    const method = dto.method ?? 'GET';
     const monitor = await this.monitors.save(
       this.monitors.create({
         workspaceId,
         name: dto.name,
         url: dto.url,
-        method: dto.method ?? 'GET',
+        method,
         intervalSeconds: dto.intervalSeconds ?? MONITOR_LIMITS.defaultIntervalSeconds,
         timeoutMs: dto.timeoutMs ?? MONITOR_LIMITS.defaultTimeoutMs,
         expectedStatus: dto.expectedStatus ?? MONITOR_LIMITS.defaultExpectedStatus,
         expectedBodyContains: dto.expectedBodyContains || null,
+        requestBody: methodHasBody(method) ? dto.requestBody || null : null,
         headers: dto.headers ?? {},
         alertsEnabled: dto.alertsEnabled ?? true,
         showOnStatusPage: dto.showOnStatusPage ?? true,
@@ -207,11 +212,14 @@ export class MonitorsService {
       (dto.intervalSeconds !== undefined && dto.intervalSeconds !== monitor.intervalSeconds) ||
       (dto.url !== undefined && dto.url !== monitor.url);
 
-    const { expectedBodyContains, ...rest } = dto;
+    const { expectedBodyContains, requestBody, ...rest } = dto;
     Object.assign(monitor, rest);
     if (expectedBodyContains !== undefined) {
       monitor.expectedBodyContains = expectedBodyContains || null;
     }
+    if (requestBody !== undefined) monitor.requestBody = requestBody || null;
+    // Only POST sends a body: switching to GET or HEAD drops it.
+    if (!methodHasBody(monitor.method)) monitor.requestBody = null;
     await this.monitors.save(monitor);
     // New interval or URL: re-upsert, which also runs a check right away.
     if (reschedule && monitor.status !== MonitorStatus.PAUSED) {

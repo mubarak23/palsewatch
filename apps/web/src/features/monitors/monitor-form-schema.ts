@@ -5,6 +5,7 @@ import {
   MONITOR_INTERVALS,
   MONITOR_LIMITS,
   MONITOR_METHODS,
+  methodHasBody,
   type MonitorDto,
 } from '@pulsewatch/shared';
 import { z } from 'zod';
@@ -49,6 +50,12 @@ export const monitorFormSchema = z.object({
     .string()
     .refine((v) => intInRange(v, 100, 599), 'Expected status must be between 100 and 599'),
   expectedBodyContains: z.string().max(MONITOR_LIMITS.bodyContainsMax),
+  requestBody: z
+    .string()
+    .max(
+      MONITOR_LIMITS.requestBodyMax,
+      `Request body must be at most ${MONITOR_LIMITS.requestBodyMax.toLocaleString('en-US')} characters`,
+    ),
   headers: z
     .array(z.object({ key: z.string().trim().max(100), value: z.string().max(1000) }))
     .max(MONITOR_LIMITS.maxHeaders, `At most ${MONITOR_LIMITS.maxHeaders} headers`)
@@ -85,6 +92,7 @@ export const EMPTY_MONITOR_FORM: MonitorFormValues = {
   timeoutSeconds: String(MONITOR_LIMITS.defaultTimeoutMs / 1000),
   expectedStatus: String(MONITOR_LIMITS.defaultExpectedStatus),
   expectedBodyContains: '',
+  requestBody: '',
   headers: [],
   alertsEnabled: true,
   showOnStatusPage: true,
@@ -99,6 +107,7 @@ export function monitorToFormValues(m: MonitorDto): MonitorFormValues {
     timeoutSeconds: String(Math.round(m.timeoutMs / 1000)),
     expectedStatus: String(m.expectedStatus),
     expectedBodyContains: m.expectedBodyContains ?? '',
+    requestBody: m.requestBody ?? '',
     headers: Object.entries(m.headers).map(([key, value]) => ({ key, value })),
     alertsEnabled: m.alertsEnabled,
     showOnStatusPage: m.showOnStatusPage,
@@ -114,6 +123,8 @@ export function toMonitorPayload(v: MonitorFormValues): CreateMonitorInput {
     timeoutMs: Number(v.timeoutSeconds) * 1000,
     expectedStatus: Number(v.expectedStatus),
     expectedBodyContains: v.expectedBodyContains.trim() || null,
+    // Only POST sends a body; the API also drops it for other methods.
+    requestBody: methodHasBody(v.method) ? v.requestBody || null : null,
     headers: Object.fromEntries(
       v.headers.filter((h) => h.key.trim()).map((h) => [h.key.trim(), h.value]),
     ),
@@ -131,5 +142,6 @@ export const API_TO_FORM_FIELD: Record<string, keyof MonitorFormValues> = {
   timeoutMs: 'timeoutSeconds',
   expectedStatus: 'expectedStatus',
   expectedBodyContains: 'expectedBodyContains',
+  requestBody: 'requestBody',
   headers: 'headers',
 };

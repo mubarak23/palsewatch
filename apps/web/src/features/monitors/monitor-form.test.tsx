@@ -1,4 +1,4 @@
-import type { CreateMonitorInput } from '@pulsewatch/shared';
+import { type CreateMonitorInput, type MonitorDto, MonitorStatus } from '@pulsewatch/shared';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { vi } from 'vitest';
@@ -6,6 +6,7 @@ import { server } from '@/mocks/node';
 import { resetNavigation, routerMock } from '@/test/next-navigation';
 import { renderWithProviders } from '@/test/render';
 import { BLOCKED_URL_MESSAGE, MonitorForm } from './monitor-form';
+import { EMPTY_MONITOR_FORM, toMonitorPayload } from './monitor-form-schema';
 
 vi.mock('next/navigation', () => import('@/test/next-navigation'));
 
@@ -79,6 +80,84 @@ describe('MonitorForm', () => {
       expectedBodyContains: null,
       headers: {},
       alertsEnabled: true,
+      requestBody: null,
     });
+    expect(screen.queryByLabelText('Request body')).not.toBeInTheDocument();
+  });
+});
+
+describe('POST monitors', () => {
+  const postMonitor: MonitorDto = {
+    id: 'm-post',
+    name: 'Webhook intake',
+    url: 'https://hooks.example.com/ping',
+    method: 'POST',
+    intervalSeconds: 60,
+    timeoutMs: 10000,
+    expectedStatus: 200,
+    expectedBodyContains: null,
+    requestBody: '{"ping":true}',
+    headers: {},
+    alertsEnabled: true,
+    showOnStatusPage: true,
+    status: MonitorStatus.UP,
+    responseTimeMs: 120,
+    httpStatus: 200,
+    uptimePercentage: 100,
+    lastCheckedAt: null,
+    sslExpiresAt: null,
+    openIncidentId: null,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  };
+
+  it('offers POST as a method', async () => {
+    renderWithProviders(<MonitorForm />);
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Method' }), { key: 'Enter' });
+    expect(await screen.findByRole('option', { name: 'POST' })).toBeInTheDocument();
+  });
+
+  it('shows and submits the request body of a POST monitor', async () => {
+    let body: Partial<CreateMonitorInput> | undefined;
+    server.use(
+      http.patch('*/api/monitors/m-post', async ({ request }) => {
+        body = (await request.json()) as Partial<CreateMonitorInput>;
+        return HttpResponse.json({ ...postMonitor, ...body });
+      }),
+    );
+    resetNavigation('/monitors/m-post/edit');
+    renderWithProviders(<MonitorForm monitor={postMonitor} />);
+
+    const field = screen.getByLabelText('Request body');
+    expect(field).toHaveValue('{"ping":true}');
+    fireEvent.change(field, { target: { value: '{"ping":false}' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() => expect(routerMock.push).toHaveBeenCalledWith('/monitors/m-post'));
+    expect(body).toMatchObject({ method: 'POST', requestBody: '{"ping":false}' });
+  });
+
+  it('rejects a body over the limit', async () => {
+    renderWithProviders(<MonitorForm monitor={postMonitor} />);
+    fireEvent.change(screen.getByLabelText('Request body'), {
+      target: { value: 'x'.repeat(10_001) },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(
+      await screen.findByText('Request body must be at most 10,000 characters'),
+    ).toBeInTheDocument();
+  });
+
+  it('only POST payloads carry the body; an empty body is null', () => {
+    const values = {
+      ...EMPTY_MONITOR_FORM,
+      name: 'x',
+      url: 'https://x.example.com',
+      requestBody: 'b',
+    };
+    expect(toMonitorPayload({ ...values, method: 'POST' }).requestBody).toBe('b');
+    expect(toMonitorPayload({ ...values, method: 'GET' }).requestBody).toBeNull();
+    expect(toMonitorPayload({ ...values, method: 'HEAD' }).requestBody).toBeNull();
+    expect(toMonitorPayload({ ...values, method: 'POST', requestBody: '' }).requestBody).toBeNull();
   });
 });

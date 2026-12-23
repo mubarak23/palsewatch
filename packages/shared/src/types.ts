@@ -84,6 +84,8 @@ export interface MonitorDto {
   timeoutMs: number;
   expectedStatus: number;
   expectedBodyContains: string | null;
+  /** POST only; null for GET and HEAD. */
+  requestBody: string | null;
   headers: Record<string, string>;
   alertsEnabled: boolean;
   showOnStatusPage: boolean;

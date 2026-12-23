@@ -83,6 +83,7 @@ describe('CheckProcessor', () => {
       timeoutMs: 10000,
       expectedStatus: 200,
       expectedBodyContains: 'ok',
+      requestBody: null,
       headers: { 'X-Key': 'k' },
     });
     expect(result).toMatchObject({
@@ -106,6 +107,15 @@ describe('CheckProcessor', () => {
       consecutiveSuccesses: 1,
       consecutiveFailures: 0,
     });
+  });
+
+  it('passes the request body of a POST monitor to the HTTP client', async () => {
+    const m = await createMonitor({ method: 'POST', requestBody: '{"ping":true}' });
+    w.http.check.mockResolvedValue(ok());
+    await processor.process(job(m.id));
+    expect(w.http.check).toHaveBeenCalledWith(
+      expect.objectContaining({ method: 'POST', requestBody: '{"ping":true}' }),
+    );
   });
 
   it('stores diagnostics on failures and flips UP → DOWN after 2 failures', async () => {

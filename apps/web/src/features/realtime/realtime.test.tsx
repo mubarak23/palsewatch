@@ -16,6 +16,7 @@ const monitor = (over: Partial<MonitorDto> = {}): MonitorDto => ({
   timeoutMs: 5000,
   expectedStatus: 200,
   expectedBodyContains: null,
+  requestBody: null,
   headers: {},
   alertsEnabled: true,
   showOnStatusPage: true,

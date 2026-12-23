@@ -46,6 +46,10 @@ export class Monitor {
   @Column({ name: 'expected_body_contains', type: 'text', nullable: true })
   expectedBodyContains!: string | null;
 
+  /** Sent with POST checks; null for GET and HEAD. */
+  @Column({ name: 'request_body', type: 'text', nullable: true })
+  requestBody!: string | null;
+
   @Column({ type: 'jsonb', default: () => "'{}'" })
   headers!: Record<string, string>;
 
