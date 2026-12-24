@@ -10,6 +10,7 @@ import {
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bullmq';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import {
   MONITOR_LIMITS,
@@ -20,6 +21,7 @@ import {
   type Paginated,
   SseEvent,
 } from '@pulsewatch/shared';
+import type { Queue } from 'bullmq';
 import type Redis from 'ioredis';
 import { DataSource, Repository } from 'typeorm';
 import { offsetOf, paginated } from '../common/dto/pagination.dto';
@@ -28,6 +30,7 @@ import { Monitor } from '../database/entities';
 import { resolveOnPause } from '../monitoring/incident-engine.service';
 import { BlockedTargetError, TargetResolutionError } from '../monitoring/safe-http/guard';
 import { TargetGuardService } from '../monitoring/safe-http/target-guard.service';
+import { MAINTENANCE_QUEUE, SSL_SCAN_JOB, type SslScanJobData } from '../queues/queues.constants';
 import { EventPublisher } from '../realtime/event-publisher.service';
 import { REDIS } from '../redis/redis.module';
 import type { CreateMonitorDto, ListMonitorsQueryDto, UpdateMonitorDto } from './dto/monitor.dto';
@@ -135,6 +138,7 @@ export class MonitorsService {
     private readonly scheduler: MonitorSchedulerService,
     @Inject(REDIS) private readonly redis: Redis,
     private readonly events: EventPublisher,
+    @InjectQueue(MAINTENANCE_QUEUE) private readonly maintenance: Queue<SslScanJobData>,
   ) {}
 
   async list(workspaceId: string, q: ListMonitorsQueryDto): Promise<Paginated<MonitorDto>> {
@@ -201,6 +205,7 @@ export class MonitorsService {
     );
     // The scheduler's first run is immediate, which is the "first check" (spec §6.3).
     await this.schedule('upsert', monitor.id, () => this.scheduler.upsert(monitor));
+    await this.queueSslScan(monitor);
     return this.get(workspaceId, monitor.id);
   }
 
@@ -208,9 +213,10 @@ export class MonitorsService {
     const monitor = await this.findEntity(workspaceId, id);
     if (dto.url !== undefined && dto.url !== monitor.url) await this.assertTargetAllowed(dto.url);
 
+    const urlChanged = dto.url !== undefined && dto.url !== monitor.url;
     const reschedule =
       (dto.intervalSeconds !== undefined && dto.intervalSeconds !== monitor.intervalSeconds) ||
-      (dto.url !== undefined && dto.url !== monitor.url);
+      urlChanged;
 
     const { expectedBodyContains, requestBody, ...rest } = dto;
     Object.assign(monitor, rest);
@@ -220,11 +226,17 @@ export class MonitorsService {
     if (requestBody !== undefined) monitor.requestBody = requestBody || null;
     // Only POST sends a body: switching to GET or HEAD drops it.
     if (!methodHasBody(monitor.method)) monitor.requestBody = null;
+    // The old certificate belongs to the old URL; the new one is read right after saving.
+    if (urlChanged) {
+      monitor.sslExpiresAt = null;
+      monitor.sslAlertedThreshold = null;
+    }
     await this.monitors.save(monitor);
     // New interval or URL: re-upsert, which also runs a check right away.
     if (reschedule && monitor.status !== MonitorStatus.PAUSED) {
       await this.schedule('upsert', id, () => this.scheduler.upsert(monitor));
     }
+    if (urlChanged && monitor.status !== MonitorStatus.PAUSED) await this.queueSslScan(monitor);
     return this.get(workspaceId, id);
   }
 
@@ -320,6 +332,27 @@ export class MonitorsService {
         { monitorId, err },
         `Scheduler ${action} failed; the reconcile job will repair it`,
       );
+    }
+  }
+
+  /**
+   * Reads an https monitor's certificate now instead of at the next 6-hourly scan. Best
+   * effort: if Redis is unavailable, the scheduled scan picks it up.
+   */
+  private async queueSslScan(monitor: Pick<Monitor, 'id' | 'url'>): Promise<void> {
+    if (!monitor.url.toLowerCase().startsWith('https://')) return;
+    try {
+      await withTimeout(
+        this.maintenance.add(
+          SSL_SCAN_JOB,
+          { monitorId: monitor.id },
+          { removeOnComplete: 100, removeOnFail: 100 },
+        ),
+        SCHEDULER_TIMEOUT_MS,
+        'ssl-scan enqueue',
+      );
+    } catch (err) {
+      this.logger.warn({ monitorId: monitor.id, err }, 'Could not queue an SSL scan');
     }
   }
 

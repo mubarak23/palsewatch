@@ -99,3 +99,56 @@ describe('emailContent', () => {
     expect(html).not.toContain('/incidents/');
   });
 });
+
+describe('SSL_EXPIRING content', () => {
+  const sslCtx = (daysLeft: number, over: Partial<AlertContext> = {}): AlertContext =>
+    ctx({
+      event: AlertEvent.SSL_EXPIRING,
+      incident: null,
+      ssl: { expiresAt: new Date('2026-12-31T23:59:59Z'), daysLeft },
+      ...over,
+    });
+
+  it('webhook: incident null plus an ssl object', () => {
+    expect(webhookPayload(sslCtx(7))).toEqual({
+      event: 'SSL_EXPIRING',
+      timestamp: '2026-12-01T12:02:00.000Z',
+      monitor: { id: 'm1', name: 'Payment <API>', url: 'https://payments.example.com/health' },
+      incident: null,
+      ssl: { expiresAt: '2026-12-31T23:59:59.000Z', daysLeft: 7 },
+    });
+  });
+
+  it('incident webhooks have no ssl key', () => {
+    expect(webhookPayload(ctx())).not.toHaveProperty('ssl');
+  });
+
+  it.each([
+    [14, 'expires in 14 days'],
+    [1, 'expires in 1 day'],
+    [0, 'expires today'],
+    [-2, 'has expired'],
+  ])('email subject for %i days left: %s', (days, phrase) => {
+    expect(emailContent(sslCtx(days), 'http://localhost:3000').subject).toBe(
+      `🟡 [PulseWatch] Payment <API>: SSL certificate ${phrase}`,
+    );
+  });
+
+  it('email: expiry details and a link to the monitor', () => {
+    const { html, text } = emailContent(sslCtx(7), 'http://localhost:3000/');
+    expect(text).toContain('Certificate expires: Thu, 31 Dec 2026 23:59:59 GMT');
+    expect(text).toContain('Days left: 7');
+    expect(text).toContain('View the monitor: http://localhost:3000/monitors/m1');
+    expect(html).toContain('href="http://localhost:3000/monitors/m1"');
+    expect(text).not.toContain('Cause');
+  });
+
+  it('test sends use a sample certificate, not a sample incident', () => {
+    const now = new Date('2026-12-01T00:00:00Z');
+    const t = testContext('d1', AlertEvent.SSL_EXPIRING, now);
+    expect(t).toMatchObject({ isTest: true, incident: null, ssl: { daysLeft: 7 } });
+    const { subject, text } = emailContent(t, 'http://localhost:3000');
+    expect(subject).toBe('🟡 [PulseWatch test] Example monitor: SSL certificate expires in 7 days');
+    expect(text).not.toContain('View the monitor');
+  });
+});

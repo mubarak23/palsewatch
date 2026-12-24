@@ -6,6 +6,7 @@ export const NOTIFICATIONS_QUEUE = 'notifications';
 export const CHECK_JOB = 'check';
 export const RECONCILE_JOB = 'reconcile-schedulers';
 export const PURGE_JOB = 'purge-checks';
+export const SSL_SCAN_JOB = 'ssl-scan';
 export const DELIVER_JOB = 'deliver';
 
 /** One alert_deliveries row to send (spec §7.1 lists channel/event/incident; see DECISIONS). */
@@ -20,6 +21,11 @@ export const deliverJobOptions = (retryDelayMs: number) => ({
   removeOnComplete: 1000,
   removeOnFail: 5000,
 });
+
+/** `ssl-scan` (spec §7.4): every https monitor, or one (after create or a URL change). */
+export interface SslScanJobData {
+  monitorId?: string;
+}
 
 export interface CheckJobData {
   monitorId: string;

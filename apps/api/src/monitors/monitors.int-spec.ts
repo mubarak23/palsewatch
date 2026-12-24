@@ -1,6 +1,9 @@
+import { getQueueToken } from '@nestjs/bullmq';
 import { CheckResult, IncidentStatus, MonitorStatus } from '@pulsewatch/shared';
+import type { Queue } from 'bullmq';
 import { Incident, IncidentEvent, Monitor, MonitorCheck } from '../database/entities';
 import { createTestApp, registerUser, type Session, type TestApp } from '../test/app';
+import { MAINTENANCE_QUEUE, SSL_SCAN_JOB } from '../queues/queues.constants';
 import { BLOCKED_TARGET_MESSAGE } from './monitors.service';
 
 let t: TestApp;
@@ -551,5 +554,39 @@ describe('scheduling (BullMQ)', () => {
       const res = await as(ada).post(`/monitors/${id}/check-now`).expect(409);
       expect(res.body.message).toBe('Resume the monitor to run a check');
     });
+  });
+});
+
+describe('SSL scan on create and URL change', () => {
+  const sslJobs = async () => {
+    const queue = t.app.get<Queue>(getQueueToken(MAINTENANCE_QUEUE));
+    const jobs = await queue.getJobs(['waiting', 'delayed', 'prioritized']);
+    return jobs.filter((j) => j.name === SSL_SCAN_JOB).map((j) => j.data);
+  };
+
+  it('queues a one-off scan for a new https monitor only', async () => {
+    const https = await createOk(ada);
+    await createOk(ada, { url: 'http://payments.example.com/health' });
+    expect(await sslJobs()).toEqual([{ monitorId: https.id }]);
+  });
+
+  it('clears the old certificate and scans again when the URL changes', async () => {
+    const m = await createOk(ada);
+    await t.dataSource
+      .getRepository(Monitor)
+      .update(m.id, { sslExpiresAt: new Date('2027-01-01T00:00:00Z'), sslAlertedThreshold: 14 });
+
+    // Other edits keep it and queue nothing new.
+    const renamed = await as(ada).patch(`/monitors/${m.id}`, { name: 'Renamed' }).expect(200);
+    expect(renamed.body.sslExpiresAt).toBe('2027-01-01T00:00:00.000Z');
+    expect(await sslJobs()).toHaveLength(1);
+
+    const moved = await as(ada)
+      .patch(`/monitors/${m.id}`, { url: 'https://api.example.com/health' })
+      .expect(200);
+    expect(moved.body.sslExpiresAt).toBeNull();
+    const row = await t.dataSource.getRepository(Monitor).findOneByOrFail({ id: m.id });
+    expect(row.sslAlertedThreshold).toBeNull();
+    expect(await sslJobs()).toEqual([{ monitorId: m.id }, { monitorId: m.id }]);
   });
 });

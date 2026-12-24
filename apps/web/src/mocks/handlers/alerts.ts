@@ -111,6 +111,7 @@ export const alertHandlers = [
       id: crypto.randomUUID(),
       channelId: channel.id,
       incidentId: null,
+      monitorId: null,
       event: AlertEvent.MONITOR_DOWN,
       isTest: true,
       status: failed ? DeliveryStatus.FAILED : DeliveryStatus.SENT,

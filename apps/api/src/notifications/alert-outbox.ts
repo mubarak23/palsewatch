@@ -10,36 +10,66 @@ export const TRANSITION_EVENT: Record<IncidentTransition['type'], AlertEvent> = 
   RESOLVED: AlertEvent.MONITOR_RECOVERED,
 };
 
+/** Enabled channels of the workspace subscribed to `event`. */
+async function subscribedChannels(tx: EntityManager, workspaceId: string, event: AlertEvent) {
+  const channels = await tx.getRepository(AlertChannel).find({
+    where: { workspaceId, enabled: true },
+    select: { id: true, events: true },
+  });
+  return channels.filter((c) => c.events.includes(event));
+}
+
+type AlertMonitor = Pick<Monitor, 'id' | 'workspaceId' | 'alertsEnabled'>;
+
+async function insertDeliveries(
+  tx: EntityManager,
+  monitor: AlertMonitor,
+  event: AlertEvent,
+  row: Pick<AlertDelivery, 'incidentId' | 'metadata'>,
+): Promise<string[]> {
+  if (!monitor.alertsEnabled) return [];
+  const subscribed = await subscribedChannels(tx, monitor.workspaceId, event);
+  if (subscribed.length === 0) return [];
+  const result = await tx.getRepository(AlertDelivery).insert(
+    subscribed.map((c) => ({
+      channelId: c.id,
+      monitorId: monitor.id,
+      event,
+      isTest: false,
+      status: DeliveryStatus.PENDING,
+      attempts: 0,
+      ...row,
+    })),
+  );
+  return result.identifiers.map((i) => i.id as string);
+}
+
 /**
  * Outbox: inside the check's transaction, one PENDING delivery per enabled channel of the
  * workspace subscribed to the event (none if the monitor has alerts off). They are queued
  * after commit; maintenance re-queues any left PENDING by a crash in between.
  */
-export async function createAlertDeliveries(
+export function createAlertDeliveries(
   tx: EntityManager,
-  monitor: Pick<Monitor, 'workspaceId' | 'alertsEnabled'>,
+  monitor: AlertMonitor,
   transition: IncidentTransition,
 ): Promise<string[]> {
-  if (!monitor.alertsEnabled) return [];
-  const event = TRANSITION_EVENT[transition.type];
-  const channels = await tx.getRepository(AlertChannel).find({
-    where: { workspaceId: monitor.workspaceId, enabled: true },
-    select: { id: true, events: true },
+  return insertDeliveries(tx, monitor, TRANSITION_EVENT[transition.type], {
+    incidentId: transition.incidentId,
+    metadata: null,
   });
-  const subscribed = channels.filter((c) => c.events.includes(event));
-  if (subscribed.length === 0) return [];
+}
 
-  const result = await tx.getRepository(AlertDelivery).insert(
-    subscribed.map((c) => ({
-      channelId: c.id,
-      incidentId: transition.incidentId,
-      event,
-      isTest: false,
-      status: DeliveryStatus.PENDING,
-      attempts: 0,
-    })),
-  );
-  return result.identifiers.map((i) => i.id as string);
+/** Same outbox for SSL_EXPIRING, which has no incident: the details go in `metadata`. */
+export function createSslAlertDeliveries(
+  tx: EntityManager,
+  monitor: AlertMonitor,
+  ssl: { expiresAt: Date; daysLeft: number },
+): Promise<string[]> {
+  return insertDeliveries(tx, monitor, AlertEvent.SSL_EXPIRING, {
+    incidentId: null,
+    metadata: { ssl: { expiresAt: ssl.expiresAt.toISOString(), daysLeft: ssl.daysLeft } },
+  });
 }
 
 /** Queue deliveries; the job id is the delivery id, so re-queuing is idempotent. */

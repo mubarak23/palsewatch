@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { formatInterval } from '@/lib/format';
 import { useCheckNow, useTogglePause } from './hooks';
 import { MonitorDeleteDialog } from './monitor-actions';
+import { SslBadge } from './ssl-badge';
 
 const CHECK_NOW_TIMEOUT_MS = 15_000;
 
@@ -96,6 +97,7 @@ export function MonitorHeader({
           </Badge>
           <Badge variant="outline">Every {formatInterval(monitor.intervalSeconds)}</Badge>
           <Badge variant="outline">Expects {monitor.expectedStatus}</Badge>
+          <SslBadge url={monitor.url} expiresAt={monitor.sslExpiresAt} />
           {!monitor.alertsEnabled && <Badge variant="secondary">Alerts off</Badge>}
         </div>
       </div>

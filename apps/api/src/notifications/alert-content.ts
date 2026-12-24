@@ -16,17 +16,33 @@ export interface AlertContext {
     durationSeconds: number | null;
     cause: string;
   } | null;
+  /** SSL_EXPIRING only: the certificate's expiry and whole days left (negative = expired). */
+  ssl?: { expiresAt: Date; daysLeft: number } | null;
 }
+
+const DAY_MS = 86_400_000;
 
 /** Sample monitor and incident for test sends. */
 export function testContext(deliveryId: string, event: AlertEvent, now: Date): AlertContext {
+  const monitor = { id: 'test', name: 'Example monitor', url: 'https://example.com/health' };
+  if (event === AlertEvent.SSL_EXPIRING) {
+    return {
+      event,
+      isTest: true,
+      deliveryId,
+      timestamp: now,
+      monitor,
+      incident: null,
+      ssl: { expiresAt: new Date(now.getTime() + 7 * DAY_MS), daysLeft: 7 },
+    };
+  }
   const startedAt = new Date(now.getTime() - 5 * 60_000);
   return {
     event,
     isTest: true,
     deliveryId,
     timestamp: now,
-    monitor: { id: 'test', name: 'Example monitor', url: 'https://example.com/health' },
+    monitor,
     incident: {
       id: 'test',
       title: 'Example monitor is down',
@@ -38,7 +54,10 @@ export function testContext(deliveryId: string, event: AlertEvent, now: Date): A
   };
 }
 
-/** Webhook JSON (spec §7.5); `test: true` marks test sends. */
+/**
+ * Webhook JSON (spec §7.5); `test: true` marks test sends. SSL_EXPIRING has `incident: null`
+ * and an extra `ssl` object.
+ */
 export function webhookPayload(ctx: AlertContext): Record<string, unknown> {
   return {
     event: ctx.event,
@@ -53,7 +72,17 @@ export function webhookPayload(ctx: AlertContext): Record<string, unknown> {
       durationSeconds: ctx.incident.durationSeconds,
       cause: ctx.incident.cause,
     },
+    ...(ctx.ssl && {
+      ssl: { expiresAt: ctx.ssl.expiresAt.toISOString(), daysLeft: ctx.ssl.daysLeft },
+    }),
   };
+}
+
+/** "expires in 7 days", "expires in 1 day", "expires today", "has expired". */
+export function sslExpiryPhrase(daysLeft: number): string {
+  if (daysLeft < 0) return 'has expired';
+  if (daysLeft === 0) return 'expires today';
+  return `expires in ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'}`;
 }
 
 /** `sha256=<hex HMAC-SHA256 of the exact body bytes>` (spec §7.5). */
@@ -84,13 +113,28 @@ export function emailContent(
     ? `🔴 ${prefix} ${ctx.monitor.name} is DOWN`
     : ctx.event === AlertEvent.MONITOR_RECOVERED
       ? `🟢 ${prefix} ${ctx.monitor.name} has RECOVERED`
-      : `🟡 ${prefix} ${ctx.monitor.name}: SSL certificate expiring`;
+      : `🟡 ${prefix} ${ctx.monitor.name}: SSL certificate ${
+          ctx.ssl ? sslExpiryPhrase(ctx.ssl.daysLeft) : 'expiring'
+        }`;
 
+  const base = appUrl.replace(/\/$/, '');
   const i = ctx.incident;
-  const link = i && !ctx.isTest ? `${appUrl.replace(/\/$/, '')}/incidents/${i.id}` : null;
+  const link = ctx.isTest
+    ? null
+    : i
+      ? { href: `${base}/incidents/${i.id}`, label: 'View the incident' }
+      : ctx.ssl
+        ? { href: `${base}/monitors/${ctx.monitor.id}`, label: 'View the monitor' }
+        : null;
   const rows: [string, string][] = [
     ['Monitor', ctx.monitor.name],
     ['URL', ctx.monitor.url],
+    ...(ctx.ssl
+      ? ([
+          ['Certificate expires', ctx.ssl.expiresAt.toUTCString()],
+          ['Days left', String(Math.max(ctx.ssl.daysLeft, 0))],
+        ] as [string, string][])
+      : []),
     ...(i
       ? ([
           ['Cause', i.cause],
@@ -110,7 +154,7 @@ export function emailContent(
     '',
     ...(ctx.isTest ? ['This is a test notification; no monitor is affected.', ''] : []),
     ...rows.map(([k, v]) => `${k}: ${v}`),
-    ...(link ? ['', `View the incident: ${link}`] : []),
+    ...(link ? ['', `${link.label}: ${link.href}`] : []),
   ].join('\n');
 
   const html = `<!doctype html><html><body style="font-family:system-ui,sans-serif;color:#111">
@@ -122,7 +166,7 @@ ${ctx.isTest ? '<p>This is a test notification; no monitor is affected.</p>' : '
         `<tr><td style="color:#666;padding-right:16px">${escapeHtml(k)}</td><td>${escapeHtml(v)}</td></tr>`,
     )
     .join('')}</table>
-${link ? `<p><a href="${escapeHtml(link)}">View the incident</a></p>` : ''}
+${link ? `<p><a href="${escapeHtml(link.href)}">${escapeHtml(link.label)}</a></p>` : ''}
 </body></html>`;
 
   return { subject, html, text };

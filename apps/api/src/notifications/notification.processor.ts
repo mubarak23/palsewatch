@@ -1,7 +1,12 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { AlertChannelType, DeliveryStatus, IncidentEventType } from '@pulsewatch/shared';
+import {
+  AlertChannelType,
+  AlertEvent,
+  DeliveryStatus,
+  IncidentEventType,
+} from '@pulsewatch/shared';
 import type { Job } from 'bullmq';
 import { DataSource } from 'typeorm';
 import { AlertChannel, AlertDelivery, IncidentEvent } from '../database/entities';
@@ -44,7 +49,7 @@ export class NotificationProcessor extends WorkerHost {
     const deliveries = this.dataSource.getRepository(AlertDelivery);
     const delivery = await deliveries.findOne({
       where: { id: job.data.deliveryId },
-      relations: { channel: true, incident: { monitor: true } },
+      relations: { channel: true, incident: { monitor: true }, monitor: true },
     });
     if (!delivery?.channel) return { outcome: 'skipped', reason: 'missing' };
     if (delivery.status !== DeliveryStatus.PENDING) return { outcome: 'skipped', reason: 'done' };
@@ -58,7 +63,7 @@ export class NotificationProcessor extends WorkerHost {
 
     const ctx = this.context(delivery);
     if (!ctx) {
-      // The incident (or its monitor) was deleted: nothing left to report.
+      // The incident or monitor was deleted: nothing left to report.
       await deliveries.delete(delivery.id);
       return { outcome: 'skipped', reason: 'missing' };
     }
@@ -93,6 +98,19 @@ export class NotificationProcessor extends WorkerHost {
   private context(d: AlertDelivery): AlertContext | null {
     const now = new Date();
     if (d.isTest) return testContext(d.id, d.event, now);
+    if (d.event === AlertEvent.SSL_EXPIRING) {
+      const ssl = d.metadata?.ssl;
+      if (!d.monitor || !ssl) return null;
+      return {
+        event: d.event,
+        isTest: false,
+        deliveryId: d.id,
+        timestamp: now,
+        monitor: { id: d.monitor.id, name: d.monitor.name, url: d.monitor.url },
+        incident: null,
+        ssl: { expiresAt: new Date(ssl.expiresAt), daysLeft: ssl.daysLeft },
+      };
+    }
     const i = d.incident;
     if (!i?.monitor) return null;
     return {

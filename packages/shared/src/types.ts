@@ -238,6 +238,8 @@ export interface AlertDeliveryDto {
   id: string;
   channelId: string;
   incidentId: string | null;
+  /** The monitor the alert is about; null for test sends. */
+  monitorId: string | null;
   event: AlertEvent;
   /** A test send from the alerts page (no incident). */
   isTest: boolean;
