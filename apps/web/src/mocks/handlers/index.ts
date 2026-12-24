@@ -17,9 +17,3 @@ export const handlers = [
   ...alertHandlers,
   ...publicHandlers,
 ];
-
-/**
- * `NEXT_PUBLIC_API_MOCKING=partial`: only endpoints the API doesn't serve yet are mocked
- * (the public status page, until Phase 6); everything else goes to the real API.
- */
-export const partialHandlers = [...publicHandlers];

@@ -195,6 +195,21 @@ Agreed before starting: the incident-engine stub flips DOWN/UP only after `INCID
 - POST checks run on every interval, so the form warns to use an endpoint that is safe to call repeatedly.
 - **Live check** (dev stack, throwaway account): a POST monitor on `httpbin.org/post` whose expected body was the echoed marker from its request body succeeded on its first check (200).
 
+## Phase 6
+
+### Part 1: public status page
+
+- **Endpoint** (`public/`, `GET /api/public/status/:slug`, `@Public()`): 404 "Status page not found" for an unknown slug, a disabled page or a malformed slug (anything other than lowercase letters, digits and single hyphens, up to 60 characters; checked before touching Redis or the database). The response is built field by field, so only monitor **names**, status, uptime and incident title/status/severity/times reach the page: no URLs, headers, ids, causes or slug. An integration test checks the raw JSON for each of these.
+- **Which monitors:** only those with `show_on_status_page`, oldest first; incidents of hidden monitors are left out too. Paused monitors are listed (as "Paused").
+- **Overall status** counts monitors that are **not paused**: every one DOWN is OUTAGE, some DOWN is DEGRADED, otherwise (also with no monitors) OPERATIONAL. PENDING counts as not down. The MSW mock follows the same rule.
+- **Uptime:** the same 90 UTC days as `GET /monitors/:id/uptime` (today partial, days without checks are `null`), and `uptime90d` pools every check in that window. Retention keeps 30 days, so older bars stay grey until hourly rollups exist.
+- **Incidents:** every open incident (newest first), then incidents **resolved** in the last 14 days, newest resolution first, at most 50. Going by resolution time means a long outage that just ended still shows.
+- **Cache:** Redis `pw:status:{slug}`, 30 s TTL. "Not found" is cached too (as `null`), so random slugs can't hammer the database. Renaming the workspace or turning its page on or off clears the key straight away; other changes (monitor renamed, hidden or deleted) show within 30 s. The cache is best effort: when Redis is slow (1 s timeout) or down, the page is built from the database. The response also sends `Cache-Control: public, max-age=30`.
+- **Page** (`app/status/[slug]`): a server component with `revalidate = 30`. It fetches `${API_INTERNAL_URL}/api/public/status/:slug` on the server, so the browser never calls the API. If the API fails during a revalidation, Next keeps serving the last good page; a first render with the API down shows the error page. Order: banner, active incidents (only when there are any), services with a 90-day UptimeBar and uptime %, then past incidents. Times are shown in **UTC**, because one cached render serves every visitor. A status-page 404 page doesn't say whether the slug is unknown or disabled.
+- **Settings:** the settings page was still a placeholder, so this part adds the **workspace card** from spec §10.4: name, the public status page switch (it shows the requested state while saving and reverts with a toast on failure), and the read-only address with copy and open buttons. The profile and password forms are still missing.
+- **`partial` mocking removed:** the API now serves every endpoint. `NEXT_PUBLIC_API_MOCKING` is `enabled` or `disabled`; an old `partial` value means `disabled`. The status page renders on the server, so it needs the API even with `enabled`.
+- **Live check** (dev stack, existing data, read-only): `/api/public/status/<slug>` returned 4 monitors with 90 days each and 4 recent incidents, with no URLs in the body (37 ms, then 2 ms from cache); `/status/<slug>` on `:3000` rendered "All systems operational"; unknown slugs got 404 from both.
+
 ## Open
 
 - **SSE on the production host:** verified through the `next dev` rewrite only. If the host buffers it, point the `EventSource` at the API domain with `withCredentials: true` and a `SameSite=None; Secure` cookie on the shared parent domain (spec §6.2).

@@ -28,11 +28,10 @@ Open http://localhost:3000 and log in with the demo account (or register).
 
 `NEXT_PUBLIC_API_MOCKING` controls the browser mocks (MSW):
 
-| Value      | Behaviour                                                                                                                  |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `partial`  | Default. Auth and monitor CRUD use the real API; endpoints from later phases (checks, metrics, incidents, ...) are mocked. |
-| `enabled`  | Everything mocked; no API or database needed. `?mock=empty\|error\|loading` switches states.                               |
-| `disabled` | No mocks.                                                                                                                  |
+| Value      | Behaviour                                                                                                                                                                       |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `disabled` | Default. No mocks; everything uses the real API.                                                                                                                                |
+| `enabled`  | Browser requests mocked; no API or database needed. `?mock=empty\|error\|loading` switches states. The public status page is rendered on the server, so it still needs the API. |
 
 ## Scripts
 
