@@ -10,7 +10,7 @@ let starting: Promise<unknown> | null = null;
 /** Starts the MSW service worker once (safe under React strict-mode double effects). */
 function startWorker(): Promise<unknown> {
   starting ??= import('./browser').then(({ createWorker }) =>
-    createWorker(API_MOCKING === 'partial' ? 'partial' : 'enabled').start({
+    createWorker().start({
       onUnhandledRequest: 'bypass',
       quiet: true,
     }),
@@ -19,7 +19,7 @@ function startWorker(): Promise<unknown> {
 }
 
 /**
- * When NEXT_PUBLIC_API_MOCKING is `enabled` or `partial`, holds rendering until the MSW worker is active so
+ * When NEXT_PUBLIC_API_MOCKING is `enabled`, holds rendering until the MSW worker is active so
  * the first queries are intercepted. Otherwise renders children immediately.
  */
 export function MockProvider({ children }: { children: ReactNode }) {

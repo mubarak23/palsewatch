@@ -11,6 +11,7 @@ import { AppThrottlerGuard, AppThrottlerModule } from './common/throttle/throttl
 import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './health/health.module';
 import { MonitorsModule } from './monitors/monitors.module';
+import { PublicModule } from './public/public.module';
 import { QueuesModule } from './queues/queues.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { RedisModule } from './redis/redis.module';
@@ -36,6 +37,7 @@ import { WorkspacesModule } from './workspaces/workspaces.module';
     IncidentsModule,
     AlertsModule,
     RealtimeModule,
+    PublicModule,
   ],
   providers: [
     // Order matters: authenticate first so the throttler can track by user id.

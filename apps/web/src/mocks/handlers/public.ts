@@ -52,13 +52,11 @@ export const publicHandlers = [
       };
     });
 
-    const down = visible.filter((m) => m.status === MonitorStatus.DOWN).length;
+    // Same rule as the API: paused monitors don't count.
+    const active = visible.filter((m) => m.status !== MonitorStatus.PAUSED);
+    const down = active.filter((m) => m.status === MonitorStatus.DOWN).length;
     const overallStatus: OverallStatus =
-      visible.length > 0 && down === visible.length
-        ? 'OUTAGE'
-        : down > 0
-          ? 'DEGRADED'
-          : 'OPERATIONAL';
+      down === 0 ? 'OPERATIONAL' : down === active.length ? 'OUTAGE' : 'DEGRADED';
 
     const visibleIds = new Set(visible.map((m) => m.id));
     const own = incidents.filter((i) => visibleIds.has(i.monitorId));
@@ -70,7 +68,10 @@ export const publicHandlers = [
       activeIncidents: own.filter((i) => i.status === IncidentStatus.OPEN).map(toPublicIncident),
       recentIncidents: own
         .filter(
-          (i) => i.status === IncidentStatus.RESOLVED && Date.parse(i.startedAt) >= now - 14 * DAY,
+          (i) =>
+            i.status === IncidentStatus.RESOLVED &&
+            i.resolvedAt !== null &&
+            Date.parse(i.resolvedAt) >= now - 14 * DAY,
         )
         .map(toPublicIncident),
     };
