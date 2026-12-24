@@ -9,6 +9,7 @@ describe('bullConnection', () => {
       password: 'p@ss',
       db: 3,
       tls: undefined,
+      family: 0,
       maxRetriesPerRequest: null,
     });
   });

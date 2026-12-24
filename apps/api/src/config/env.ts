@@ -20,6 +20,7 @@ export const envSchema = z
     /** Redis key prefix for BullMQ queues (tests use their own so they never touch dev queues). */
     BULLMQ_PREFIX: z.string().min(1).default('bull'),
 
+    /** Falls back to `PORT` (set by Railway and most hosts) when unset; see `parseEnv`. */
     API_PORT: int(1, 4000),
     JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
     JWT_EXPIRES_IN: z
@@ -84,7 +85,7 @@ export class EnvValidationError extends Error {
 
 /** Pure parser, used by tests and by `getEnv()`. */
 export function parseEnv(raw: NodeJS.ProcessEnv): Env {
-  const result = envSchema.safeParse(raw);
+  const result = envSchema.safeParse({ ...raw, API_PORT: raw.API_PORT || raw.PORT });
   if (!result.success) {
     throw new EnvValidationError(
       result.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`),

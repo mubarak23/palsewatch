@@ -23,6 +23,12 @@ describe('parseEnv', () => {
     expect(env.RESEND_API_KEY).toBeUndefined();
   });
 
+  it('API_PORT falls back to PORT, and wins when both are set', () => {
+    expect(parseEnv(valid).API_PORT).toBe(4000);
+    expect(parseEnv({ ...valid, PORT: '8080' }).API_PORT).toBe(8080);
+    expect(parseEnv({ ...valid, PORT: '8080', API_PORT: '4100' }).API_PORT).toBe(4100);
+  });
+
   it('TRUST_PROXY_HOPS defaults to 1 and accepts 0-5', () => {
     expect(parseEnv(valid).TRUST_PROXY_HOPS).toBe(1);
     expect(parseEnv({ ...valid, TRUST_PROXY_HOPS: '2' }).TRUST_PROXY_HOPS).toBe(2);

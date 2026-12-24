@@ -15,6 +15,7 @@
     "test:int": "jest -c jest.int.config.json --runInBand",
     "typeorm": "typeorm -d dist/config/typeorm.config.js",
     "migration:run": "pnpm build && pnpm typeorm migration:run",
+    "migration:deploy": "typeorm -d dist/config/typeorm.config.js migration:run",
     "migration:revert": "pnpm build && pnpm typeorm migration:revert",
     "migration:generate": "pnpm build && pnpm typeorm migration:generate",
     "seed": "pnpm build && node dist/seed.js"
