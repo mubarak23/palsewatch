@@ -303,6 +303,34 @@ describe('useEventStream', () => {
     expect(FakeEventSource.instances).toHaveLength(1);
   });
 
+  it('closes the stream when the page is hidden and reconnects if it comes back from the bfcache', () => {
+    const spy = vi.spyOn(qc, 'invalidateQueries');
+    const { result } = renderHook(() => useEventStream(), { wrapper });
+    act(() => latest().onopen?.());
+
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    expect(latest().closed).toBe(true);
+    expect(result.current).toBe(false);
+    act(() => vi.advanceTimersByTime(60_000)); // no reconnect while hidden
+    expect(FakeEventSource.instances).toHaveLength(1);
+
+    // A normal (non-persisted) pageshow is the first load: nothing to do.
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false }));
+    });
+    expect(FakeEventSource.instances).toHaveLength(1);
+
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    });
+    expect(FakeEventSource.instances).toHaveLength(2);
+    act(() => latest().onopen?.());
+    expect(result.current).toBe(true);
+    expect(spy).toHaveBeenCalledWith({ queryKey: qk.monitors.all }); // resync after the gap
+  });
+
   it('closes the stream on unmount and does not connect when disabled', () => {
     const { unmount } = renderHook(() => useEventStream(), { wrapper });
     unmount();

@@ -97,9 +97,28 @@ export function useEventStream({ enabled = true }: { enabled?: boolean } = {}): 
       });
     };
 
+    // Back/forward cache: Chrome keeps a frozen page's EventSource open, so every full
+    // navigation away would leave a stream behind on the API (5 per user, then 429). Close it
+    // when the page is hidden and reconnect (with a resync) if the page is restored.
+    const onPageHide = () => {
+      clearTimeout(timer);
+      source?.close();
+      source = null;
+      setConnected(false);
+    };
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (!e.persisted || stopped || source) return;
+      attempt = 0;
+      connect();
+    };
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
+
     connect();
     return () => {
       stopped = true;
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
       clearTimeout(timer);
       source?.close();
       source = null;

@@ -55,6 +55,10 @@ function handle(req: IncomingMessage, res: ServerResponse, body: string) {
   if (path === '/to-loopback') {
     return send(302, '', { location: `http://127.0.0.1:${port}/ok` });
   }
+  if (path === '/to-v6-private')
+    return send(302, '', { location: `http://[fd12:3456::1]:${port}/ok` });
+  if (path === '/to-v6-metadata')
+    return send(307, '', { location: 'http://[::a9fe:a9fe]/latest/' });
   if (path === '/to-ftp') return send(302, '', { location: 'ftp://files.example.com/' });
   if (path === '/needle') return send(200, 'hello needle world');
   if (path === '/needle-at-end') return send(200, `${'a'.repeat(100_000)}needle`);
@@ -314,6 +318,18 @@ describe('safeHttpCheck', () => {
       httpStatus: null,
     });
     expect(out.diagnostics?.redirectChain).toEqual([`http://trusted.test:${port}/to-loopback`]);
+  });
+
+  it.each([
+    ['an IPv6 unique-local literal', '/to-v6-private'],
+    ['metadata embedded in IPv6', '/to-v6-metadata'],
+  ])('blocks a redirect to %s', async (_label, path) => {
+    lastRequest = undefined;
+    const out = await check(req(path, { url: `http://trusted.test:${port}${path}` }), {
+      guard: strictGuard,
+    });
+    expect(out).toMatchObject({ errorType: CheckErrorType.BLOCKED_TARGET, httpStatus: null });
+    expect(out.diagnostics?.redirectChain).toEqual([`http://trusted.test:${port}${path}`]);
   });
 
   it('blocks a redirect to a non-http protocol', async () => {
