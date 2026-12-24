@@ -1,6 +1,7 @@
 import { Global, Inject, Logger, Module, type OnApplicationShutdown } from '@nestjs/common';
 import Redis from 'ioredis';
 import { getEnv } from '../config/env';
+import { REDIS_DUAL_STACK } from '../queues/redis-connection';
 
 /** General-purpose Redis client (health, cache, pub/sub publish). BullMQ gets its own connections. */
 export const REDIS = Symbol('REDIS');
@@ -12,7 +13,10 @@ export const REDIS = Symbol('REDIS');
       provide: REDIS,
       useFactory: (): Redis => {
         const logger = new Logger('Redis');
-        const client = new Redis(getEnv().REDIS_URL, { maxRetriesPerRequest: 2 });
+        const client = new Redis(getEnv().REDIS_URL, {
+          ...REDIS_DUAL_STACK,
+          maxRetriesPerRequest: 2,
+        });
         let lastError = '';
         client.on('error', (err: Error) => {
           // Avoid flooding logs while Redis is down and ioredis keeps reconnecting.

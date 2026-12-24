@@ -240,6 +240,50 @@ Agreed before starting: the incident-engine stub flips DOWN/UP only after `INCID
   - IPv6 zone IDs (`[fe80::1%25eth0]`) are rejected as invalid URLs; redirects to an IPv6 unique-local literal or embedded metadata are blocked (tests).
   - Monitors may no longer set `Transfer-Encoding`, `Connection`, `Upgrade`, `Keep-Alive` or `TE` (clear form/API error instead of undici failing at check time). Existing monitors with one keep working; the client already skips them.
 
+### Part 4: E2E, accessibility and mobile checks
+
+- **Skipped** at the owner's request. Every test listed in spec §13 except the Playwright suite already exists. Playwright flows, axe checks and the mobile pass stay open (below).
+
+### Part 5: CI, Docker and deployment
+
+- **Platform: Vercel (web) and Railway (API, worker, Postgres, Redis).** Railway over Render because Render needs paid plans for background workers and pre-deploy commands, while Railway bills by usage.
+- **Railway config is infrastructure as code** (`.railway/railway.ts`, applied with `railway config plan/apply`). Railway's older `railway.json` is deprecated and only read for legacy services until 2027-01-01. The file declares Postgres, Redis, `api` and `worker`. Both services:
+  - build `apps/api/Dockerfile` from `main`;
+  - deploy only after GitHub checks pass (`checkSuites`);
+  - rebuild only when the API, its packages or the lockfile change (watch patterns).
+
+  `api` runs `npm run migration:deploy` as its pre-deploy command, which stops the deploy if it fails, and is health-checked on `/api/health`. `worker` overrides the start command.
+
+  The SDK needs Node 22, so `.railway/` has its own `package.json` outside the pnpm workspace. The file was type-checked and evaluated against `railway@3.26.0`, but `plan`/`apply` need a linked project, so they haven't been run.
+
+- **Secrets are shared variables** (`JWT_SECRET`, `WEBHOOK_SIGNING_SECRET`, `RESEND_API_KEY`, `ALERT_FROM_EMAIL`, `APP_URL`), referenced by both services so they can't drift apart. They're set once in the dashboard and never written in the file. (`ctx.randomString` was ruled out: it hashes a label, so its value is predictable.)
+- **One image, two targets.** `api` is the last stage, so a build without `--target` (Railway) produces it, and the worker service only changes the command.
+  - **Build:** installs only the API's dependency graph (`--filter "api..."`), builds shared and the API, and makes a production-only copy with `pnpm deploy --prod --legacy` (shared copied in as a real package; versions match the lockfile).
+  - **Runtime:** `node:20-slim` as `node`, with root-owned files; about 300 MB.
+  - **Health:** the `api` target has a Docker `HEALTHCHECK` using Node's `fetch`, since the image has no curl.
+- **`migration:deploy`** runs the compiled migrations with the TypeORM CLI, without building. `migration:run` builds first, and the image has no TypeScript.
+- **`PORT` fallback:** `API_PORT` falls back to `PORT` (Railway sets it); `API_PORT` wins when both are set.
+- **Redis `family: 0`** on every ioredis connection (BullMQ, the general client, the SSE subscriber). Railway's private hostnames resolve to IPv6 only in environments created before 16 Oct 2025, and ioredis looks up IPv4 only by default.
+- **CI** (`.github/workflows/ci.yml`), on pull requests and pushes to `main`, newer runs cancel older ones:
+  - checks: `format:check`, lint, typecheck, unit tests;
+  - integration tests with `postgres:16` and `redis:7` services;
+  - `pnpm build`;
+  - both Docker targets built with buildx and the GHA cache, not pushed.
+
+  There's no `.env` in CI, so the workflow sets throwaway values. `turbo.json` gained `globalPassThroughEnv` for them: Turbo 2 strips undeclared variables from tasks, which only worked locally because the API reads `.env` from disk. Node comes from the new `.nvmrc` (20).
+
+- **Vercel:** `apps/web/vercel.json` builds with `turbo run build --filter=web` from the repo root. Vercel deploys every push and doesn't wait for CI.
+- **Verified locally:**
+  - The CI steps passed in a clean copy of the tree with no `.env`: format, lint, typecheck, 240 API + web unit tests, 239 integration tests, build.
+  - Both images built. In the `api` image, `migration:deploy` migrated an empty database; the API listened on `PORT`, `/api/health` reported the database and Redis up, the Docker health check passed and HSTS was on. The worker started, and both stopped cleanly on `docker stop` (0.2 s).
+- **Screenshots** (`docs/screenshots/`) come from the seed data in a separate `pulsewatch_demo` database, served by the production API image and a production web build. No real monitor data is in the repo.
+- **README** rewritten: features, screenshots, a Mermaid architecture diagram, local dev, tests, Docker, deployment steps, env vars, production checklist, security notes (worker region and egress rules) and known limitations. The broken link to the untracked `plan.md` is gone.
+- **Found:** `WEB_ORIGIN` is validated but nothing reads it. No CORS is set up, because the browser reaches the API through the rewrite. Left as is, and documented as reserved.
+
 ## Open
 
-- **SSE on the production host:** verified through the `next dev` rewrite only. If the host buffers it, point the `EventSource` at the API domain with `withCredentials: true` and a `SameSite=None; Secure` cookie on the shared parent domain (spec §6.2).
+- **SSE on the production host:** verified through the `next dev` rewrite and a local production build only, not on Vercel. If Vercel buffers it or cuts long responses, point the `EventSource` at the API domain with `withCredentials: true` and a `SameSite=None; Secure` cookie on the shared parent domain (spec §6.2).
+- **Direct calls to the Railway API domain** can set `X-Forwarded-For` and so pick the IP the logged-out rate limits see (`TRUST_PROXY_HOPS=2`). Documented in the README; closing it needs a custom domain behind a proxy that overwrites the header, or restricted access to the API.
+- **No egress filtering on Railway:** the SSRF guard is the only protection against internal targets. A hardened deploy runs the worker in its own network with firewall egress rules.
+- **Part 4 (skipped):** Playwright flows (register → monitor → incident → alert, status page), axe accessibility checks and a mobile pass. CI has no browser tests until then.
+- **First real deploy not done:** `railway config plan/apply` and the Vercel project need the owner's accounts.

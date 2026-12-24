@@ -1,0 +1,20 @@
+# Build context is the repo root; only the API, shared packages and manifests are needed.
+**/node_modules
+**/dist
+**/.next
+**/.next-*
+**/.turbo
+**/coverage
+**/*.tsbuildinfo
+**/*.log
+**/.DS_Store
+.git
+.github
+.husky
+.railway
+.env
+.env.*
+!.env.example
+plan.md
+docs
+apps/web

@@ -2,6 +2,7 @@ import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { eventsChannel, isSseEventName } from '@pulsewatch/shared';
 import Redis from 'ioredis';
 import { getEnv } from '../config/env';
+import { REDIS_DUAL_STACK } from '../queues/redis-connection';
 
 /** Spec §6.7 / Phase 5 decision 11: open streams per user, per API instance. */
 export const MAX_STREAMS_PER_USER = 5;
@@ -90,7 +91,7 @@ export class EventBus implements OnModuleDestroy {
    */
   private connection(): Redis {
     if (this.subscriber) return this.subscriber;
-    const sub = new Redis(getEnv().REDIS_URL, { maxRetriesPerRequest: null });
+    const sub = new Redis(getEnv().REDIS_URL, { ...REDIS_DUAL_STACK, maxRetriesPerRequest: null });
     let lastError = '';
     sub.on('error', (err: Error) => {
       if (err.message !== lastError) this.logger.error(`Subscriber: ${err.message}`);
