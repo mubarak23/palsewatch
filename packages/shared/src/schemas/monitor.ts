@@ -23,7 +23,16 @@ export const MONITOR_LIMITS = {
 } as const;
 
 /** Headers users may not set on a monitor request. Compared case-insensitively. */
-export const FORBIDDEN_MONITOR_HEADERS = ['host', 'content-length'] as const;
+/** Headers a monitor may not set: the client manages them (and undici rejects some outright). */
+export const FORBIDDEN_MONITOR_HEADERS = [
+  'host',
+  'content-length',
+  'transfer-encoding',
+  'connection',
+  'upgrade',
+  'keep-alive',
+  'te',
+] as const;
 
 export const httpUrlSchema = z
   .string()
@@ -42,7 +51,7 @@ export const monitorHeadersSchema = z
       Object.keys(h).every(
         (k) => !(FORBIDDEN_MONITOR_HEADERS as readonly string[]).includes(k.toLowerCase()),
       ),
-    { message: 'Host and Content-Length headers cannot be set' },
+    { message: 'Host, Content-Length and connection headers cannot be set' },
   );
 
 export const createMonitorSchema = z.object({

@@ -29,6 +29,12 @@ export const envSchema = z
     COOKIE_NAME: z.string().min(1).default('pw_session'),
     COOKIE_SECURE: bool,
     WEB_ORIGIN: z.string().url().default('http://localhost:3000'),
+    /**
+     * Proxies in front of the API whose X-Forwarded-For entries are trusted (Express
+     * `trust proxy`), so throttling sees the real client IP. 1 = one load balancer;
+     * 2 = Vercel (web) + the API host's load balancer. See DECISIONS (Phase 6 Part 3).
+     */
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 
     WORKER_CONCURRENCY: int(1, 20),

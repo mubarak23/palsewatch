@@ -6,6 +6,14 @@ import { StatusPageView } from '@/features/status-page/status-page-view';
 // Public, server-rendered and cached: re-rendered at most every 30 s (spec §10.4).
 export const revalidate = 30;
 
+/**
+ * No slugs at build time; each one is rendered on its first request and then cached (ISR).
+ * Without this the route is fully dynamic and renders on every request.
+ */
+export function generateStaticParams(): { slug: string }[] {
+  return [];
+}
+
 type Params = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {

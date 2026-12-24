@@ -23,6 +23,13 @@ describe('parseEnv', () => {
     expect(env.RESEND_API_KEY).toBeUndefined();
   });
 
+  it('TRUST_PROXY_HOPS defaults to 1 and accepts 0-5', () => {
+    expect(parseEnv(valid).TRUST_PROXY_HOPS).toBe(1);
+    expect(parseEnv({ ...valid, TRUST_PROXY_HOPS: '2' }).TRUST_PROXY_HOPS).toBe(2);
+    expect(() => parseEnv({ ...valid, TRUST_PROXY_HOPS: '6' })).toThrow(/TRUST_PROXY_HOPS/);
+    expect(() => parseEnv({ ...valid, TRUST_PROXY_HOPS: 'yes' })).toThrow(/TRUST_PROXY_HOPS/);
+  });
+
   it('rejects missing required values', () => {
     expect(() => parseEnv({ NODE_ENV: 'development' })).toThrow(EnvValidationError);
   });

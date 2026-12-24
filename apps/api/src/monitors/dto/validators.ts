@@ -35,7 +35,7 @@ export function headersError(value: unknown): string | null {
   for (const [name, v] of entries) {
     if (!HEADER_NAME.test(name) || name.length > 100) return `Invalid header name: ${name}`;
     if ((FORBIDDEN_MONITOR_HEADERS as readonly string[]).includes(name.toLowerCase())) {
-      return 'Host and Content-Length headers cannot be set';
+      return `The ${name} header cannot be set`;
     }
     if (typeof v !== 'string' || v.length > 1000 || /[\r\n\0]/.test(v)) {
       return `Invalid value for header ${name}`;

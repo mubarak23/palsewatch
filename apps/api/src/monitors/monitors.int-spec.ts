@@ -125,6 +125,8 @@ describe('POST /api/monitors', () => {
     [{ expectedBodyContains: 'x'.repeat(201) }, 'expectedBodyContains'],
     [{ headers: { Host: 'evil.example.com' } }, 'headers'],
     [{ headers: { 'Content-Length': '1' } }, 'headers'],
+    [{ headers: { 'Transfer-Encoding': 'chunked' } }, 'headers'],
+    [{ headers: { Connection: 'close' } }, 'headers'],
     [
       { headers: Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`X-H${i}`, 'v'])) },
       'headers',
