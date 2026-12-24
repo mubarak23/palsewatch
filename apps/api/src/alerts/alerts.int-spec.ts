@@ -232,6 +232,7 @@ describe('GET /api/alerts/channels/:id/deliveries', () => {
       id: expect.any(String),
       channelId: c.id,
       incidentId: null,
+      monitorId: null,
       event: 'MONITOR_DOWN',
       isTest: false,
       status: 'FAILED',

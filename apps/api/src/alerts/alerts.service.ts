@@ -61,6 +61,7 @@ const toDeliveryDto = (d: AlertDelivery): AlertDeliveryDto => ({
   id: d.id,
   channelId: d.channelId,
   incidentId: d.incidentId,
+  monitorId: d.monitorId,
   event: d.event,
   isTest: d.isTest,
   status: d.status,

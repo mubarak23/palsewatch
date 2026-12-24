@@ -6,6 +6,8 @@ import { MaintenanceService } from './maintenance/maintenance.service';
 import { CheckProcessor } from './monitoring/check.processor';
 import { IncidentEngine } from './monitoring/incident-engine.service';
 import { SafeHttpModule } from './monitoring/safe-http/safe-http.module';
+import { SslCertReader } from './monitoring/ssl/ssl-cert-reader.service';
+import { SslScanService } from './monitoring/ssl/ssl-scan.service';
 import { MonitorSchedulerModule } from './monitors/monitor-scheduler.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { QueuesModule } from './queues/queues.module';
@@ -24,6 +26,13 @@ import { RedisModule } from './redis/redis.module';
     NotificationsModule,
     EventPublisherModule,
   ],
-  providers: [IncidentEngine, CheckProcessor, MaintenanceService, MaintenanceProcessor],
+  providers: [
+    IncidentEngine,
+    CheckProcessor,
+    SslCertReader,
+    SslScanService,
+    MaintenanceService,
+    MaintenanceProcessor,
+  ],
 })
 export class WorkerModule {}

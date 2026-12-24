@@ -86,9 +86,13 @@ export class Monitor {
   @Column({ name: 'last_http_status', type: 'int', nullable: true })
   lastHttpStatus!: number | null;
 
-  /** Filled by the SSL check in Phase 6. */
+  /** Certificate expiry from the ssl-scan job (https monitors only). */
   @Column({ name: 'ssl_expires_at', type: 'timestamptz', nullable: true })
   sslExpiresAt!: Date | null;
+
+  /** Last SSL_EXPIRING threshold alerted (14, 7 or 1 days); null after a renewal. */
+  @Column({ name: 'ssl_alerted_threshold', type: 'int', nullable: true })
+  sslAlertedThreshold!: number | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;

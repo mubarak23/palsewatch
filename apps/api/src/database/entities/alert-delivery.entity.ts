@@ -11,6 +11,12 @@ import {
 } from 'typeorm';
 import { AlertChannel } from './alert-channel.entity';
 import { Incident } from './incident.entity';
+import { Monitor } from './monitor.entity';
+
+/** Extra details for alerts without an incident (SSL_EXPIRING). */
+export interface AlertDeliveryMetadata {
+  ssl?: { expiresAt: string; daysLeft: number };
+}
 
 @Entity('alert_deliveries')
 // (channel_id, created_at DESC): TypeORM can't express DESC, so the migration owns this index.
@@ -42,6 +48,21 @@ export class AlertDelivery {
     foreignKeyConstraintName: 'FK_alert_deliveries_incident_id',
   })
   incident?: Relation<Incident> | null;
+
+  /** The monitor the alert is about (null for channel test sends). */
+  @Index('IDX_alert_deliveries_monitor_id')
+  @Column({ name: 'monitor_id', type: 'uuid', nullable: true })
+  monitorId!: string | null;
+
+  @ManyToOne(() => Monitor, { onDelete: 'CASCADE', nullable: true })
+  @JoinColumn({
+    name: 'monitor_id',
+    foreignKeyConstraintName: 'FK_alert_deliveries_monitor_id',
+  })
+  monitor?: Relation<Monitor> | null;
+
+  @Column({ type: 'jsonb', nullable: true })
+  metadata!: AlertDeliveryMetadata | null;
 
   @Column({ type: 'enum', enum: AlertEvent, enumName: 'alert_event' })
   event!: AlertEvent;
