@@ -29,6 +29,20 @@ describe('parseEnv', () => {
     expect(parseEnv({ ...valid, PORT: '8080', API_PORT: '4100' }).API_PORT).toBe(4100);
   });
 
+  it('treats empty values as unset, so defaults apply', () => {
+    const env = parseEnv({ ...valid, ALERT_FROM_EMAIL: '', API_PORT: '', PORT: '9000' });
+    expect(env.ALERT_FROM_EMAIL).toBe('PulseWatch <alerts@pulsewatch.dev>');
+    expect(env.API_PORT).toBe(9000);
+    expect(() => parseEnv({ ...valid, JWT_SECRET: '' })).toThrow(/JWT_SECRET/);
+  });
+
+  it('DATABASE_POOL_MAX defaults to 10; DATABASE_SSL_CA unescapes \\n', () => {
+    expect(parseEnv(valid).DATABASE_POOL_MAX).toBe(10);
+    expect(parseEnv(valid).DATABASE_SSL_CA).toBeUndefined();
+    const ca = parseEnv({ ...valid, DATABASE_SSL_CA: '-----BEGIN-----\\nabc\\n-----END-----' });
+    expect(ca.DATABASE_SSL_CA).toBe('-----BEGIN-----\nabc\n-----END-----');
+  });
+
   it('TRUST_PROXY_HOPS defaults to 1 and accepts 0-5', () => {
     expect(parseEnv(valid).TRUST_PROXY_HOPS).toBe(1);
     expect(parseEnv({ ...valid, TRUST_PROXY_HOPS: '2' }).TRUST_PROXY_HOPS).toBe(2);

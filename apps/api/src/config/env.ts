@@ -16,11 +16,21 @@ export const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     DATABASE_URL: z.string().url(),
+    /** Connections per pool. The combined API + worker process (free hosting) opens two pools. */
+    DATABASE_POOL_MAX: int(1, 10),
+    /**
+     * PEM CA certificate for verified TLS to Postgres (e.g. Supabase's CA). When set, the URL
+     * must not carry `sslmode`, which would override it. `\n` escapes are accepted.
+     */
+    DATABASE_SSL_CA: z
+      .string()
+      .optional()
+      .transform((v) => (v ? v.replace(/\\n/g, '\n') : undefined)),
     REDIS_URL: z.string().url(),
     /** Redis key prefix for BullMQ queues (tests use their own so they never touch dev queues). */
     BULLMQ_PREFIX: z.string().min(1).default('bull'),
 
-    /** Falls back to `PORT` (set by Railway and most hosts) when unset; see `parseEnv`. */
+    /** Falls back to `PORT` (set by Render and most hosts) when unset; see `parseEnv`. */
     API_PORT: int(1, 4000),
     JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
     JWT_EXPIRES_IN: z
@@ -85,7 +95,9 @@ export class EnvValidationError extends Error {
 
 /** Pure parser, used by tests and by `getEnv()`. */
 export function parseEnv(raw: NodeJS.ProcessEnv): Env {
-  const result = envSchema.safeParse({ ...raw, API_PORT: raw.API_PORT || raw.PORT });
+  // An empty value means "unset", so defaults apply (hosts often create blank variables).
+  const input = Object.fromEntries(Object.entries(raw).filter(([, v]) => v !== ''));
+  const result = envSchema.safeParse({ ...input, API_PORT: input.API_PORT || input.PORT });
   if (!result.success) {
     throw new EnvValidationError(
       result.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`),

@@ -1,15 +1,20 @@
 import 'reflect-metadata';
+import { type INestApplicationContext } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { Logger } from 'nestjs-pino';
 import { getEnv } from './config/env';
 import { WorkerModule } from './worker.module';
 
-async function bootstrap(): Promise<void> {
+/**
+ * Starts the worker (BullMQ consumers, no HTTP). `shutdownHooks: false` when another
+ * entrypoint (combined.ts) owns signal handling and closes the context itself.
+ */
+export async function startWorker({ shutdownHooks = true } = {}): Promise<INestApplicationContext> {
   const env = getEnv(); // crash fast on invalid config
   const app = await NestFactory.createApplicationContext(WorkerModule, { bufferLogs: true });
   const logger = app.get(Logger);
   app.useLogger(logger);
-  app.enableShutdownHooks();
+  if (shutdownHooks) app.enableShutdownHooks();
 
   if (env.ALLOW_PRIVATE_TARGETS) {
     logger.warn(
@@ -18,6 +23,7 @@ async function bootstrap(): Promise<void> {
   }
 
   logger.log(`Worker started (concurrency=${env.WORKER_CONCURRENCY})`);
+  return app;
 }
 
-void bootstrap();
+if (require.main === module) void startWorker();

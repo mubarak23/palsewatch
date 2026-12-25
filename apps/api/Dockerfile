@@ -4,10 +4,11 @@
 #   docker build -f apps/api/Dockerfile --target api    -t pulsewatch-api .
 #   docker build -f apps/api/Dockerfile --target worker -t pulsewatch-worker .
 # Both targets hold the same files and differ only in the command. `api` is the last stage,
-# so a build without --target (Railway) produces it; the worker service overrides the
-# start command with `node dist/worker.js`.
-#
-# Migrations: `npm run migration:deploy` runs the compiled migrations (no build tools needed).
+# so a build without --target produces it. Commands available in the image:
+#   node dist/main.js        API
+#   node dist/worker.js      worker
+#   node dist/combined.js    API + worker in one process (Render free plan, render.yaml)
+#   npm run migration:deploy compiled migrations (no build tools needed)
 
 ARG NODE_IMAGE=node:20-slim
 

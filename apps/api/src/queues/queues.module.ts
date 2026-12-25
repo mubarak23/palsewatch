@@ -15,7 +15,13 @@ export class QueuesModule {
         BullModule.forRootAsync({
           useFactory: () => {
             const env = getEnv();
-            return { connection: bullConnection(env.REDIS_URL, role), prefix: env.BULLMQ_PREFIX };
+            return {
+              connection: bullConnection(env.REDIS_URL, role),
+              prefix: env.BULLMQ_PREFIX,
+              // Each queue keeps an events stream (default ~10,000 entries). Nothing here reads
+              // old events, so a short stream keeps Redis small (Render's free tier: 25 MB).
+              streams: { events: { maxLen: 1000 } },
+            };
           },
         }),
         BullModule.registerQueue(

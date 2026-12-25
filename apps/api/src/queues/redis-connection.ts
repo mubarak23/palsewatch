@@ -1,8 +1,8 @@
 import type { RedisOptions } from 'ioredis';
 
 /**
- * ioredis looks up IPv4 only by default. Railway's private network (`*.railway.internal`)
- * resolves to IPv6 only in older environments, so every client asks for either family.
+ * ioredis looks up IPv4 only by default. Some hosts' private networks resolve to IPv6 only
+ * (e.g. Railway's older environments), so every client asks for either family.
  */
 export const REDIS_DUAL_STACK = { family: 0 } as const satisfies RedisOptions;
 
