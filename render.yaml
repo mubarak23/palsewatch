@@ -1,23 +1,24 @@
-# Render Blueprint: the backend on Render's free plan. The web app runs on Vercel, the database
-# on Supabase (free Postgres, no expiry). See README "Deployment".
+# Render Blueprint: the backend on Render's free plan, Node runtime. The web app runs on
+# Vercel, the database on Supabase (free Postgres, no expiry). See README "Deployment".
 #
-# Free-plan shape (see DECISIONS, Phase 6 Part 5):
+# Free-plan shape (see DECISIONS, Phase 6 Part 5b):
 # - One web service runs the API *and* the worker (dist/combined.js): free plans have no
 #   background workers.
 # - Migrations run in the start command: free plans have no pre-deploy command.
 # - Free web services sleep after 15 minutes without inbound traffic. PulseWatch monitors its
 #   own /api/health every minute to stay awake; add an external pinger as a backup.
+# Commands run from the repo root (rootDir unset): the build needs the whole monorepo.
 services:
   - type: web
     name: pulsewatch-api
-    runtime: docker
+    runtime: node
     plan: free
     region: oregon
     repo: https://github.com/mubarak23/palsewatch
     branch: main
-    dockerfilePath: ./apps/api/Dockerfile
-    dockerContext: .
-    dockerCommand: sh -c "npm run migration:deploy && exec node dist/combined.js"
+    # Builds packages/shared, then the API (not the web app, which Vercel builds).
+    buildCommand: pnpm install --frozen-lockfile && pnpm turbo run build --filter=api
+    startCommand: cd apps/api && npm run migration:deploy && exec node dist/combined.js
     healthCheckPath: /api/health
     # Deploy a commit on main only after its GitHub checks (CI) pass.
     autoDeployTrigger: checksPass
@@ -29,7 +30,11 @@ services:
         - package.json
         - pnpm-lock.yaml
         - pnpm-workspace.yaml
+        - turbo.json
     envVars:
+      # Same major version as CI (.nvmrc).
+      - key: NODE_VERSION
+        value: '20'
       - key: NODE_ENV
         value: production
       # Supabase session pooler (IPv4), e.g.
