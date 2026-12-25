@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  NotImplementedException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -14,7 +15,13 @@ import { isUniqueViolation } from '../common/utils/pg-errors';
 import { User, Workspace } from '../database/entities';
 import { generateSlug } from '../workspaces/slug';
 import { toWorkspaceDto } from '../workspaces/workspaces.service';
-import type { LoginDto, RegisterDto, UpdateMeDto } from './dto/auth.dto';
+import type {
+  ChangePasswordDto,
+  LoginDto,
+  RegisterDto,
+  UpdateMeDto,
+  UpdateProfileDto,
+} from './dto/auth.dto';
 
 export const DUPLICATE_EMAIL_MESSAGE = 'An account with this email already exists';
 export const INVALID_CREDENTIALS_MESSAGE = 'Invalid email or password';
@@ -115,6 +122,50 @@ export class AuthService {
     }
     if (dto.name !== undefined) user.name = dto.name;
 
+    return toUserDto(await this.users.save(user));
+  }
+
+  /**
+   * TODO(profile): implement, then turn the `it.todo`s in auth.int-spec.ts into tests.
+   *
+   * Pseudocode:
+   *   user = await this.users.findOneBy({ id: auth.userId })
+   *   if user is null:
+   *       throw UnauthorizedException('Not authenticated')   // account deleted mid-session
+   *   user.name = dto.name                                   // already trimmed + validated by the DTO
+   *   saved = await this.users.save(user)
+   *   return toUserDto(saved)                                // never return passwordHash
+   *
+   * Notes:
+   *   - No password needed: the session cookie already proves who this is.
+   *   - Email changes are out of scope (would need re-verification).
+   */
+  async updateProfile(auth: AuthUser, dto: UpdateProfileDto): Promise<UserDto> {
+    void auth;
+    void dto;
+    throw new NotImplementedException('Updating the profile is not implemented yet');
+  }
+
+  /**
+   * Changes the signed-in user's password after checking the current one.
+   * The session cookie stays valid (the JWT carries no password version), so the user stays
+   * signed in here and on other devices. Rate limited by @AuthThrottle() on the route.
+   */
+  async changePassword(auth: AuthUser, dto: ChangePasswordDto): Promise<UserDto> {
+    const user = await this.findWithPassword({ id: auth.userId });
+    if (!user) throw new UnauthorizedException('Not authenticated');
+
+    const fieldError = (field: 'currentPassword' | 'newPassword', message: string) =>
+      new BadRequestException({ message, details: [{ field, message }] });
+
+    if (!(await argon2.verify(user.passwordHash, dto.currentPassword))) {
+      throw fieldError('currentPassword', 'Current password is incorrect');
+    }
+    if (dto.newPassword === dto.currentPassword) {
+      throw fieldError('newPassword', 'New password must be different from the current one');
+    }
+
+    user.passwordHash = await argon2.hash(dto.newPassword, { type: argon2.argon2id });
     return toUserDto(await this.users.save(user));
   }
 

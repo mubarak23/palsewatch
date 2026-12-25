@@ -329,6 +329,56 @@ The full list, with defaults, is in [.env.example](.env.example) and validated a
 ## Known limitations
 
 - **SSE through Vercel's rewrite has not been tested on Vercel itself.** If Vercel buffers or cuts long responses, the client reconnects and refetches, so the page stays correct but updates arrive late. The fallback is to connect `EventSource` straight to the API on a shared parent domain (see DECISIONS).
-- No end-to-end browser tests yet (Playwright). Unit and integration tests cover the API and components.
+- No end-to-end browser tests yet (Playwright; see [Roadmap](#roadmap)). Unit and integration tests cover the API and components.
 - Check history is kept for 30 days, so the 90-day uptime bar fills up over time.
 - **Free-plan hosting:** a cold start takes about a minute if the backend ever sleeps; Supabase's 500 MB holds roughly 30 monitors checked every minute for 30 days; Supabase pauses projects after a week of inactivity (constant checks should prevent it, but Supabase doesn't define "activity").
+
+## Roadmap
+
+Remaining work, in suggested order. Items come from the original build spec unless marked otherwise.
+
+### MVP
+
+- [ ] **Settings: profile and password.** A profile form (name) and a change-password form (current and new password). The API already supports both through `PATCH /api/auth/me`.
+- [ ] **Settings: danger zone** with a logout button. Logout is currently only in the user menu.
+- [ ] **End-to-end tests (Playwright)** in `e2e/`, with a small target server whose `/health` can be switched between 200 and 503. The scenario:
+  - [ ] register a new user;
+  - [ ] create a monitor for the target server, and see it **UP** on the dashboard and the monitors list;
+  - [ ] switch the target to 503: within 30 s the monitor is **DOWN** and an incident is open;
+  - [ ] an alert delivery is recorded;
+  - [ ] switch back to 200: the incident resolves and the timeline shows "Incident resolved";
+  - [ ] on a phone viewport (iPhone 13), the menu opens and reaches the monitors page.
+- [ ] **Accessibility audit:** axe checks in Playwright on the main pages, with 0 serious violations.
+- [ ] **Mobile polish pass** at 375 px across every page.
+- [ ] **Playwright in CI:** an E2E job that builds and starts the stack, with the Playwright report uploaded as an artifact.
+
+### Production checks
+
+- [ ] Confirm live updates (SSE) work through Vercel: the **Live** badge on a monitor page stays green.
+- [ ] Confirm `TRUST_PROXY_HOPS=2` is right behind Vercel and Render (logged-out rate limits apply per visitor, not to everyone at once).
+- [ ] Configure email alerts on Render (`RESEND_API_KEY`, `ALERT_FROM_EMAIL` on a verified domain) and send a test from the Alerts page.
+- [ ] Set up the keep-awake monitor and an external pinger for the free Render service (see [Deployment](#4-keep-the-backend-awake)).
+
+### When moving to paid hosting
+
+- [ ] Run the worker as its own service (`node dist/worker.js`) instead of sharing a process with the API.
+- [ ] Run migrations as a pre-deploy step instead of in the start command.
+- [ ] Use a Redis with persistence.
+
+### Housekeeping (not in the spec)
+
+- [ ] Add a favicon (`/favicon.ico` returns 404).
+- [ ] Record in `docs/DECISIONS.md` why the worker uses a `setInterval` to restore lost BullMQ schedulers (the spec says recurring work goes through BullMQ, but this check exists for when Redis has lost the BullMQ schedules).
+
+### After the MVP
+
+- [ ] Multi-workspace membership and roles
+- [ ] API keys for programmatic access
+- [ ] Monitor tags and groups, with filtering
+- [ ] Maintenance windows (suppress incidents)
+- [ ] Incident acknowledgements
+- [ ] PUT and other methods with a body (POST is done)
+- [ ] CSV export of checks
+- [ ] Hourly rollup tables and historical uptime reports (beyond the 30-day check retention)
+- [ ] Multi-region workers
+- [ ] Slack and Discord channels
