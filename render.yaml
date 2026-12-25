@@ -1,0 +1,85 @@
+# Render Blueprint: the backend on Render's free plan. The web app runs on Vercel, the database
+# on Supabase (free Postgres, no expiry). See README "Deployment".
+#
+# Free-plan shape (see DECISIONS, Phase 6 Part 5):
+# - One web service runs the API *and* the worker (dist/combined.js): free plans have no
+#   background workers.
+# - Migrations run in the start command: free plans have no pre-deploy command.
+# - Free web services sleep after 15 minutes without inbound traffic. PulseWatch monitors its
+#   own /api/health every minute to stay awake; add an external pinger as a backup.
+services:
+  - type: web
+    name: pulsewatch-api
+    runtime: docker
+    plan: free
+    region: oregon
+    repo: https://github.com/mubarak23/palsewatch
+    branch: main
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    dockerCommand: sh -c "npm run migration:deploy && exec node dist/combined.js"
+    healthCheckPath: /api/health
+    # Deploy a commit on main only after its GitHub checks (CI) pass.
+    autoDeployTrigger: checksPass
+    buildFilter:
+      paths:
+        - apps/api/**
+        - packages/shared/**
+        - packages/tsconfig/**
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Supabase session pooler (IPv4), e.g.
+      # postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?uselibpqcompat=true&sslmode=require
+      - key: DATABASE_URL
+        sync: false
+      # Optional: Supabase's CA certificate (PEM) for verified TLS; then drop sslmode from the URL.
+      - key: DATABASE_SSL_CA
+        sync: false
+      # Two pools (API + worker) in one process; keeps well under Supabase's pooler limit.
+      - key: DATABASE_POOL_MAX
+        value: '4'
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: pulsewatch-redis
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      # Webhook receivers verify signatures with this; copy it from the dashboard.
+      - key: WEBHOOK_SIGNING_SECRET
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: 'true'
+      - key: ALLOW_PRIVATE_TARGETS
+        value: 'false'
+      # Vercel's rewrite proxy + Render's proxy. Verify after the first deploy (README).
+      - key: TRUST_PROXY_HOPS
+        value: '2'
+      # 0.1 CPU / 512 MB on the free plan.
+      - key: WORKER_CONCURRENCY
+        value: '5'
+      - key: LOG_LEVEL
+        value: info
+      # The Vercel URL (links in alert emails).
+      - key: NEXT_PUBLIC_APP_URL
+        sync: false
+      - key: WEB_ORIGIN
+        sync: false
+      # Optional: without a key, emails are logged instead of sent.
+      - key: RESEND_API_KEY
+        sync: false
+      - key: ALERT_FROM_EMAIL
+        sync: false
+
+  # Free Key Value: 25 MB, no persistence (emptied on restart; the worker re-registers its
+  # schedulers within a minute). BullMQ needs noeviction: evicted queue keys corrupt queues.
+  - type: keyvalue
+    name: pulsewatch-redis
+    plan: free
+    region: oregon
+    maxmemoryPolicy: noeviction
+    ipAllowList: [] # internal connections only

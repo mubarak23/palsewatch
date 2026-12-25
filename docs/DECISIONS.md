@@ -246,24 +246,14 @@ Agreed before starting: the incident-engine stub flips DOWN/UP only after `INCID
 
 ### Part 5: CI, Docker and deployment
 
-- **Platform: Vercel (web) and Railway (API, worker, Postgres, Redis).** Railway over Render because Render needs paid plans for background workers and pre-deploy commands, while Railway bills by usage.
-- **Railway config is infrastructure as code** (`.railway/railway.ts`, applied with `railway config plan/apply`). Railway's older `railway.json` is deprecated and only read for legacy services until 2027-01-01. The file declares Postgres, Redis, `api` and `worker`. Both services:
-  - build `apps/api/Dockerfile` from `main`;
-  - deploy only after GitHub checks pass (`checkSuites`);
-  - rebuild only when the API, its packages or the lockfile change (watch patterns).
-
-  `api` runs `npm run migration:deploy` as its pre-deploy command, which stops the deploy if it fails, and is health-checked on `/api/health`. `worker` overrides the start command.
-
-  The SDK needs Node 22, so `.railway/` has its own `package.json` outside the pnpm workspace. The file was type-checked and evaluated against `railway@3.26.0`, but `plan`/`apply` need a linked project, so they haven't been run.
-
-- **Secrets are shared variables** (`JWT_SECRET`, `WEBHOOK_SIGNING_SECRET`, `RESEND_API_KEY`, `ALERT_FROM_EMAIL`, `APP_URL`), referenced by both services so they can't drift apart. They're set once in the dashboard and never written in the file. (`ctx.randomString` was ruled out: it hashes a label, so its value is predictable.)
-- **One image, two targets.** `api` is the last stage, so a build without `--target` (Railway) produces it, and the worker service only changes the command.
+- **Platform:** first Railway (paid, IaC in `.railway/railway.ts`), then **replaced by Render's free plan + Supabase** before the first deploy; see "Part 5b" below. The Railway file is in git history (commit 6a14aa1).
+- **One image, two targets.** `api` is the last stage, so a build without `--target` produces it; other entrypoints are chosen with the command.
   - **Build:** installs only the API's dependency graph (`--filter "api..."`), builds shared and the API, and makes a production-only copy with `pnpm deploy --prod --legacy` (shared copied in as a real package; versions match the lockfile).
   - **Runtime:** `node:20-slim` as `node`, with root-owned files; about 300 MB.
   - **Health:** the `api` target has a Docker `HEALTHCHECK` using Node's `fetch`, since the image has no curl.
 - **`migration:deploy`** runs the compiled migrations with the TypeORM CLI, without building. `migration:run` builds first, and the image has no TypeScript.
-- **`PORT` fallback:** `API_PORT` falls back to `PORT` (Railway sets it); `API_PORT` wins when both are set.
-- **Redis `family: 0`** on every ioredis connection (BullMQ, the general client, the SSE subscriber). Railway's private hostnames resolve to IPv6 only in environments created before 16 Oct 2025, and ioredis looks up IPv4 only by default.
+- **`PORT` fallback:** `API_PORT` falls back to `PORT` (Render and Railway set it); `API_PORT` wins when both are set.
+- **Redis `family: 0`** on every ioredis connection (BullMQ, the general client, the SSE subscriber). Railway's private hostnames resolve to IPv6 only in environments created before 16 Oct 2025, and ioredis looks up IPv4 only by default. Kept after the move to Render: harmless, and other hosts do the same.
 - **CI** (`.github/workflows/ci.yml`), on pull requests and pushes to `main`, newer runs cancel older ones:
   - checks: `format:check`, lint, typecheck, unit tests;
   - integration tests with `postgres:16` and `redis:7` services;
@@ -280,10 +270,44 @@ Agreed before starting: the incident-engine stub flips DOWN/UP only after `INCID
 - **README** rewritten: features, screenshots, a Mermaid architecture diagram, local dev, tests, Docker, deployment steps, env vars, production checklist, security notes (worker region and egress rules) and known limitations. The broken link to the untracked `plan.md` is gone.
 - **Found:** `WEB_ORIGIN` is validated but nothing reads it. No CORS is set up, because the browser reaches the API through the rewrite. Left as is, and documented as reserved.
 
+### Part 5b: Render free plan + Supabase
+
+- **Why:** the owner wanted free hosting. Render's free plan offers web services, Postgres and Key Value, but **no background workers or pre-deploy commands**, services **sleep after 15 minutes** without incoming traffic, the free Postgres is **deleted after 30 days**, and free Key Value (25 MB) **loses its data on restart**. Each limit is handled below. Paid hosting should go back to separate services (README checklist).
+- **`render.yaml`:** one free Docker web service (`pulsewatch-api`, Oregon) plus one free Key Value (`noeviction`, internal only).
+  - Start command: `npm run migration:deploy && exec node dist/combined.js`. `exec` lets SIGTERM reach Node.
+  - `autoDeployTrigger: checksPass`, and a `buildFilter` limited to the API and its packages.
+  - `JWT_SECRET` and `WEBHOOK_SIGNING_SECRET` generated by Render.
+  - `DATABASE_URL`, the app URLs and the Resend settings are `sync: false` (asked for when the Blueprint is created).
+  - Whether free services can build Docker images isn't stated in Render's docs; the first Blueprint run will tell.
+- **`combined.ts`:** API and worker in one process. `main.ts` and `worker.ts` now export `startApi`/`startWorker` and only start themselves when run directly, so dev and the separate images are unchanged.
+  - In the combined process neither app registers Nest's shutdown hooks (two would race on the signal). One handler closes the API (stops taking requests), then the worker (finishes in-flight jobs), then exits.
+- **Migrations in the start command:** safe because the free plan runs exactly one instance. A failed migration stops the process, so the deploy fails its health check and the old version keeps serving.
+- **Staying awake:** documented, not automated. The owner adds a 1-minute monitor for the service's own `/api/health` (each check is an incoming request through Render's proxy), plus an external pinger as a backup for restarts. 750 free hours a month cover one always-on service.
+- **Redis without persistence:**
+  - **Scheduler watchdog** in `MaintenanceProcessor`: every 60 s it checks that the reconcile scheduler exists. If not (Redis was emptied), it registers the maintenance schedulers again and queues a reconcile, which restores every monitor's scheduler from Postgres. Before this, a Redis wiped while the worker kept running stayed empty until the next restart. An integration test covers it.
+  - BullMQ **event streams capped at 1,000 entries** per queue (default about 10,000); nothing reads old events.
+  - **`noeviction`:** evicting BullMQ keys corrupts queues; with `noeviction` a full Redis fails writes loudly instead.
+  - Measured: about 27 KB of Redis per monitor.
+- **Supabase:**
+  - Uses the **session pooler** (port 5432, user `postgres.<ref>`). Supabase's direct address is IPv6-only on the free plan; the shared pooler is IPv4. Session mode keeps prepared statements and session features working; transaction mode doesn't.
+  - **TLS:** node-postgres 8.23 treats `sslmode=require` as `verify-full`. Supabase documents `require` as "encrypt, don't verify", so the README uses `uselibpqcompat=true&sslmode=require`.
+  - New optional **`DATABASE_SSL_CA`** gives verified TLS with Supabase's CA certificate (`\n` escapes allowed for one-line env vars). The URL must not carry `sslmode` then, because node-postgres lets the URL override the `ssl` option.
+  - Neither mode could be tried without a Supabase project.
+- **`DATABASE_POOL_MAX`** (default 10, Render 4): the combined process opens two TypeORM pools, and Supabase's free pooler limit isn't published.
+- **Empty env values now count as unset**, so defaults apply. Render creates `sync: false` variables blank, and a blank `ALERT_FROM_EMAIL` would otherwise fail validation.
+- **`WORKER_CONCURRENCY=5`** for the 0.1 CPU instance.
+- **Verified locally:**
+  - Ran the combined build exactly as Render will (`PORT=10000`, pool 4, concurrency 5, migrations first) against a fresh database: it started, served `/api/health`, checked a monitor every 30 s and read its SSL expiry.
+  - After all its Redis keys were deleted, the watchdog re-registered the schedulers within 51 s and checks resumed. Peak memory was 199 MB of the 512 MB limit.
+  - SIGTERM exited cleanly in about 1 s.
+  - Docker Desktop was stopped by then, so this ran with Node rather than in the image; CI builds the image.
+
 ## Open
 
 - **SSE on the production host:** verified through the `next dev` rewrite and a local production build only, not on Vercel. If Vercel buffers it or cuts long responses, point the `EventSource` at the API domain with `withCredentials: true` and a `SameSite=None; Secure` cookie on the shared parent domain (spec §6.2).
-- **Direct calls to the Railway API domain** can set `X-Forwarded-For` and so pick the IP the logged-out rate limits see (`TRUST_PROXY_HOPS=2`). Documented in the README; closing it needs a custom domain behind a proxy that overwrites the header, or restricted access to the API.
-- **No egress filtering on Railway:** the SSRF guard is the only protection against internal targets. A hardened deploy runs the worker in its own network with firewall egress rules.
+- **Direct calls to the Render API URL** can set `X-Forwarded-For` and so pick the IP the logged-out rate limits see (`TRUST_PROXY_HOPS=2`). Documented in the README; closing it needs a custom domain behind a proxy that overwrites the header, or restricted access to the API.
+- **No egress filtering on Render's free plan, and the worker shares a process with the API:** the SSRF guard is the only protection against internal targets. A hardened deploy runs the worker separately, in its own network with firewall egress rules.
+- **`TRUST_PROXY_HOPS=2` on Render is unmeasured:** how many `X-Forwarded-For` entries Render's proxy adds behind Vercel needs checking after the first deploy.
+- **Free-plan limits:** cold starts (about a minute) if the service sleeps; Supabase pauses projects after a week of inactivity, and its 500 MB caps how many monitors 30 days of checks can hold.
 - **Part 4 (skipped):** Playwright flows (register → monitor → incident → alert, status page), axe accessibility checks and a mobile pass. CI has no browser tests until then.
-- **First real deploy not done:** `railway config plan/apply` and the Vercel project need the owner's accounts.
+- **First real deploy not done:** the Render Blueprint, Supabase project and Vercel project need the owner's accounts.

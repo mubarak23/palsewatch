@@ -1,9 +1,0 @@
-{
-  "name": "pulsewatch-railway",
-  "private": true,
-  "description": "Railway IaC (railway.ts). Outside the pnpm workspace: the SDK needs Node 22+.",
-  "type": "module",
-  "devDependencies": {
-    "railway": "3.26.0"
-  }
-}

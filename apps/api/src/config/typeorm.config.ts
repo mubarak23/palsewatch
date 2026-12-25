@@ -19,6 +19,9 @@ export function buildDataSourceOptions(env: Env, url = env.DATABASE_URL): DataSo
     migrationsTableName: 'typeorm_migrations',
     // Never synchronize outside tests: schema changes go through migrations.
     synchronize: false,
+    // Verified TLS with a custom CA (Supabase); otherwise TLS follows the URL's `sslmode`.
+    ...(env.DATABASE_SSL_CA && { ssl: { ca: env.DATABASE_SSL_CA, rejectUnauthorized: true } }),
+    extra: { max: env.DATABASE_POOL_MAX },
     // Failed-query logs include parameters (e.g. password hashes), so only log them locally.
     // Elsewhere errors surface through the exception filter.
     logging:

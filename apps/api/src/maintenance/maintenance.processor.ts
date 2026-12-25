@@ -1,5 +1,5 @@
 import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
-import { Logger, type OnApplicationBootstrap } from '@nestjs/common';
+import { Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import type { Job, Queue } from 'bullmq';
 import { SslScanService } from '../monitoring/ssl/ssl-scan.service';
 import {
@@ -14,11 +14,21 @@ import { MaintenanceService } from './maintenance.service';
 const RECONCILE_EVERY_MS = 10 * 60 * 1000;
 const PURGE_CRON = '0 3 * * *';
 const SSL_SCAN_CRON = '0 */6 * * *';
+/** How often the worker checks that its schedulers still exist in Redis. */
+const SCHEDULER_WATCH_MS = 60 * 1000;
 
-/** `maintenance` queue (spec §7.4). Registers its own cron schedulers on worker boot. */
+/**
+ * `maintenance` queue (spec §7.4). Registers its own cron schedulers on worker boot, and
+ * re-registers them if Redis loses them (a Redis without persistence, such as Render's free
+ * Key Value, starts empty after a restart). Reconcile then restores the monitor schedulers.
+ */
 @Processor(MAINTENANCE_QUEUE)
-export class MaintenanceProcessor extends WorkerHost implements OnApplicationBootstrap {
+export class MaintenanceProcessor
+  extends WorkerHost
+  implements OnApplicationBootstrap, OnModuleDestroy
+{
   private readonly logger = new Logger(MaintenanceProcessor.name);
+  private watch?: NodeJS.Timeout;
 
   constructor(
     private readonly maintenance: MaintenanceService,
@@ -30,6 +40,30 @@ export class MaintenanceProcessor extends WorkerHost implements OnApplicationBoo
 
   /** Reconcile runs on boot (the `every` scheduler fires immediately) and every 10 minutes. */
   async onApplicationBootstrap(): Promise<void> {
+    await this.registerSchedulers();
+    this.watch = setInterval(() => void this.restoreIfLost(), SCHEDULER_WATCH_MS);
+    this.watch.unref();
+  }
+
+  onModuleDestroy(): void {
+    clearInterval(this.watch);
+  }
+
+  /** Re-registers everything when the reconcile scheduler is gone (Redis was emptied). */
+  async restoreIfLost(): Promise<boolean> {
+    try {
+      if (await this.queue.getJobScheduler(RECONCILE_JOB)) return false;
+      this.logger.warn('Maintenance schedulers missing from Redis; registering them again');
+      await this.registerSchedulers();
+      return true;
+    } catch (err) {
+      // Redis down: try again on the next tick.
+      this.logger.debug(`Scheduler check failed: ${(err as Error).message}`);
+      return false;
+    }
+  }
+
+  private async registerSchedulers(): Promise<void> {
     await this.queue.upsertJobScheduler(
       RECONCILE_JOB,
       { every: RECONCILE_EVERY_MS },

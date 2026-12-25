@@ -1,7 +1,16 @@
 import { CheckResult, MonitorStatus } from '@pulsewatch/shared';
 import { Monitor, MonitorCheck, User, Workspace } from '../database/entities';
+import { getQueueToken } from '@nestjs/bullmq';
+import type { Queue } from 'bullmq';
 import { MonitorSchedulerService } from '../monitors/monitor-scheduler.service';
+import {
+  MAINTENANCE_QUEUE,
+  PURGE_JOB,
+  RECONCILE_JOB,
+  SSL_SCAN_JOB,
+} from '../queues/queues.constants';
 import { createTestWorker, type TestWorker } from '../test/worker';
+import { MaintenanceProcessor } from './maintenance.processor';
 import { MaintenanceService } from './maintenance.service';
 
 let w: TestWorker;
@@ -91,5 +100,20 @@ describe('purgeChecks', () => {
     expect(await maintenance.purgeChecks(now, 10)).toBe(25); // 3 batches: 10 + 10 + 5
     const left = await w.dataSource.getRepository(MonitorCheck).find();
     expect(left).toHaveLength(2);
+  });
+});
+
+describe('restoreIfLost', () => {
+  it('re-registers the maintenance schedulers after Redis lost them, and only then', async () => {
+    const processor = w.moduleRef.get(MaintenanceProcessor);
+    const queue = w.moduleRef.get<Queue>(getQueueToken(MAINTENANCE_QUEUE));
+    // The queues were just cleared: the same state as a Redis without persistence after a restart.
+    expect(await queue.getJobScheduler(RECONCILE_JOB)).toBeFalsy();
+
+    expect(await processor.restoreIfLost()).toBe(true);
+    for (const id of [RECONCILE_JOB, PURGE_JOB, SSL_SCAN_JOB]) {
+      expect(await queue.getJobScheduler(id)).toBeTruthy();
+    }
+    expect(await processor.restoreIfLost()).toBe(false);
   });
 });
