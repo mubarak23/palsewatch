@@ -192,6 +192,120 @@ describe('PATCH /api/auth/me', () => {
   });
 });
 
+describe('PATCH /api/auth/me/profile', () => {
+  const patch = (cookie: string | null, body: object) => {
+    const req = t.http().patch('/api/auth/me/profile');
+    return (cookie ? req.set('Cookie', cookie) : req).send(body);
+  };
+
+  it('requires auth', async () => {
+    await patch(null, { name: 'Ada' }).expect(401);
+  });
+
+  it('validates the name', async () => {
+    const session = await registerUser(t);
+    const blank = await patch(session.cookie, { name: '   ' }).expect(400);
+    expect(blank.body.details).toEqual([{ field: 'name', message: 'Name is required' }]);
+    await patch(session.cookie, { name: 'x'.repeat(101) }).expect(400);
+    await patch(session.cookie, {}).expect(400);
+  });
+
+  // Remove once AuthService.updateProfile is implemented.
+  it('is a stub that returns 501 for now', async () => {
+    const session = await registerUser(t);
+    await patch(session.cookie, { name: 'Ada King' }).expect(501);
+  });
+
+  it.todo('updates the name and returns the user (200, { ...user, name })');
+  it.todo('trims the name before saving');
+  it.todo('GET /api/auth/me returns the new name afterwards');
+  it.todo('returns 401 if the user was deleted mid-session');
+});
+
+describe('PATCH /api/auth/me/password', () => {
+  const patch = (cookie: string | null, body: object) => {
+    const req = t.http().patch('/api/auth/me/password');
+    return (cookie ? req.set('Cookie', cookie) : req).send(body);
+  };
+
+  it('requires auth', async () => {
+    await patch(null, { currentPassword: 'Password123', newPassword: 'NewPassword456' }).expect(
+      401,
+    );
+  });
+
+  it('validates both fields', async () => {
+    const session = await registerUser(t);
+    const res = await patch(session.cookie, { currentPassword: '', newPassword: 'short' }).expect(
+      400,
+    );
+    const fields = (res.body.details as { field: string }[]).map((d) => d.field);
+    expect(fields).toEqual(expect.arrayContaining(['currentPassword', 'newPassword']));
+  });
+
+  const change = { currentPassword: 'Password123', newPassword: 'NewPassword456' };
+
+  it('rejects a wrong current password with a field error and keeps the old one', async () => {
+    const session = await registerUser(t);
+    const res = await patch(session.cookie, { ...change, currentPassword: 'Wrong1234' }).expect(
+      400,
+    );
+    expect(res.body.details).toEqual([
+      { field: 'currentPassword', message: 'Current password is incorrect' },
+    ]);
+    await login(session.user.email, 'Password123').expect(200);
+  });
+
+  it('changes the password: returns the user, the old one stops working, the new one logs in', async () => {
+    const session = await registerUser(t);
+    const res = await patch(session.cookie, change).expect(200);
+    expect(res.body).toEqual(session.user);
+    expect(res.body).not.toHaveProperty('passwordHash');
+
+    await login(session.user.email, 'Password123').expect(401);
+    await login(session.user.email, 'NewPassword456').expect(200);
+  });
+
+  it('stores an argon2id hash, never the plain password', async () => {
+    const session = await registerUser(t);
+    await patch(session.cookie, change).expect(200);
+    const [row] = await t.dataSource.query(`SELECT password_hash FROM users WHERE id = $1`, [
+      session.user.id,
+    ]);
+    expect(row.password_hash).toMatch(/^\$argon2id\$/);
+    expect(row.password_hash).not.toContain('NewPassword456');
+  });
+
+  it('keeps the current session cookie valid after the change', async () => {
+    const session = await registerUser(t);
+    await patch(session.cookie, change).expect(200);
+    const me = await t.http().get('/api/auth/me').set('Cookie', session.cookie).expect(200);
+    expect(me.body.user).toEqual(session.user);
+  });
+
+  it('rejects a new password equal to the current one', async () => {
+    const session = await registerUser(t);
+    const res = await patch(session.cookie, {
+      currentPassword: 'Password123',
+      newPassword: 'Password123',
+    }).expect(400);
+    expect(res.body.details).toEqual([
+      { field: 'newPassword', message: 'New password must be different from the current one' },
+    ]);
+  });
+
+  it('returns 401 if the account was deleted mid-session', async () => {
+    const session = await registerUser(t);
+    await t.dataSource.query(`DELETE FROM users WHERE id = $1`, [session.user.id]);
+    await patch(session.cookie, change).expect(401);
+  });
+
+  it('rejects unknown fields', async () => {
+    const session = await registerUser(t);
+    await patch(session.cookie, { ...change, confirmPassword: 'NewPassword456' }).expect(400);
+  });
+});
+
 describe('PATCH /api/workspace', () => {
   it('updates the name and status page flag of the current workspace', async () => {
     const session = await registerUser(t);

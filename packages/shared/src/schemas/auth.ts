@@ -49,6 +49,36 @@ export const updateMeSchema = z
   });
 export type UpdateMeInput = z.infer<typeof updateMeSchema>;
 
+/** Body of `PATCH /auth/me/profile`. */
+export const updateProfileSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Name is required')
+    .max(100, 'Name must be at most 100 characters'),
+});
+export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+
+/** Body of `PATCH /auth/me/password`. */
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Current password is required').max(128),
+  newPassword: passwordSchema,
+});
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+
+/** Password form on the web app: adds a confirm field and rejects reusing the current password. */
+export const changePasswordFormSchema = changePasswordSchema
+  .extend({ confirmPassword: z.string().min(1, 'Confirm your new password') })
+  .refine((v) => v.newPassword === v.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'Passwords do not match',
+  })
+  .refine((v) => v.newPassword !== v.currentPassword, {
+    path: ['newPassword'],
+    message: 'New password must be different from the current one',
+  });
+export type ChangePasswordFormInput = z.infer<typeof changePasswordFormSchema>;
+
 export const updateWorkspaceSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   statusPageEnabled: z.boolean().optional(),

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { PageHeader } from '@/components/layout/page-header';
-import { PagePlaceholder } from '@/components/layout/page-placeholder';
+import { PasswordCard } from '@/features/account/password-card';
+import { ProfileCard } from '@/features/account/profile-card';
 import { SystemStatusCard } from '@/features/system/system-status-card';
 import { WorkspaceSettingsCard } from '@/features/workspace/workspace-settings-card';
 
@@ -11,9 +12,10 @@ export default function SettingsPage() {
     <>
       <PageHeader title="Settings" description="Your profile, password and workspace." />
       <div className="grid gap-6 lg:grid-cols-2">
+        <ProfileCard />
+        <PasswordCard />
         <WorkspaceSettingsCard />
         <SystemStatusCard />
-        <PagePlaceholder>Profile and password forms are not built yet.</PagePlaceholder>
       </div>
     </>
   );
