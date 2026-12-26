@@ -242,7 +242,14 @@ Agreed before starting: the incident-engine stub flips DOWN/UP only after `INCID
 
 ### Part 4: E2E, accessibility and mobile checks
 
-- **Skipped** at the owner's request. Every test listed in spec §13 except the Playwright suite already exists. Playwright flows, axe checks and the mobile pass stay open (below).
+- **Skipped** at first at the owner's request; the Playwright suite was added later. The axe checks and the mobile pass stay open (below).
+- **Playwright suite (`e2e/`).** Its own workspace package. `pnpm test:e2e` builds the API to `apps/api/dist-e2e` and the web app to `apps/web/.next-e2e` (`NEXT_DIST_DIR`), so it runs beside a dev stack. The build script restores `next-env.d.ts` and `tsconfig.json`, which `next build` rewrites for a custom distDir.
+- **Isolation.** Ports 3100/4100/8080, a database whose name must contain `e2e` (dropped and recreated before each run), BullMQ prefix `e2e`. The API runs with cwd `e2e/`, so it never loads the repo `.env`; `RESEND_API_KEY` is blank, so alert emails are logged and recorded as SENT.
+- **Target port 8080.** The SSRF guard allows only 80/443/8080/8443 even with `ALLOW_PRIVATE_TARGETS`; the guard was left as is.
+- **5 s interval through the API.** The form only offers spec intervals (30 s and up), and 30 s with a threshold of 2 can take 60 s to go DOWN. The test creates the monitor in the UI, then `PATCH`es `intervalSeconds: 5` with the same session (allowed only because `E2E_MIN_INTERVAL=5`).
+- **Alert assertion through the UI.** Webhook channels need https, so the test uses an email channel and checks the delivery history sheet for a SENT "Monitor down" delivery, rather than reading `alert_deliveries` directly.
+- **Assertions reload the page** until they pass, so they don't depend on SSE timing; table rows are matched by markup (`tbody tr`) because clickable rows use `role="link"`.
+- **Mobile in Chromium** with the iPhone 13 viewport, touch and user agent, so CI installs one browser.
 
 ### Part 5: CI, Docker and deployment
 
@@ -312,5 +319,5 @@ Agreed before starting: the incident-engine stub flips DOWN/UP only after `INCID
 - **No egress filtering on Render's free plan, and the worker shares a process with the API:** the SSRF guard is the only protection against internal targets. A hardened deploy runs the worker separately, in its own network with firewall egress rules.
 - **`TRUST_PROXY_HOPS=2` on Render is unmeasured:** how many `X-Forwarded-For` entries Render's proxy adds behind Vercel needs checking after the first deploy.
 - **Free-plan limits:** cold starts (about a minute) if the service sleeps; Supabase pauses projects after a week of inactivity, and its 500 MB caps how many monitors 30 days of checks can hold.
-- **Part 4 (skipped):** Playwright flows (register → monitor → incident → alert, status page), axe accessibility checks and a mobile pass. CI has no browser tests until then.
+- **Part 4 (remaining):** axe accessibility checks and a mobile pass. The Playwright suite and its CI job exist (`e2e/`); the public status page has no E2E flow yet.
 - **First real deploy not done:** the Render Blueprint, Supabase project and Vercel project need the owner's accounts.
