@@ -210,16 +210,32 @@ describe('PATCH /api/auth/me/profile', () => {
     await patch(session.cookie, {}).expect(400);
   });
 
-  // Remove once AuthService.updateProfile is implemented.
-  it('is a stub that returns 501 for now', async () => {
+  it('updates the name and returns the user', async () => {
     const session = await registerUser(t);
-    await patch(session.cookie, { name: 'Ada King' }).expect(501);
+    const res = await patch(session.cookie, { name: 'Ada King' }).expect(200);
+    expect(res.body).toEqual({ ...session.user, name: 'Ada King' });
+    expect(res.body).not.toHaveProperty('passwordHash');
   });
 
-  it.todo('updates the name and returns the user (200, { ...user, name })');
-  it.todo('trims the name before saving');
-  it.todo('GET /api/auth/me returns the new name afterwards');
-  it.todo('returns 401 if the user was deleted mid-session');
+  it('trims the name, and GET /api/auth/me returns it afterwards', async () => {
+    const session = await registerUser(t);
+    await patch(session.cookie, { name: '  Ada King  ' }).expect(200);
+    const me = await t.http().get('/api/auth/me').set('Cookie', session.cookie).expect(200);
+    expect(me.body.user.name).toBe('Ada King');
+  });
+
+  it('only changes the name', async () => {
+    const session = await registerUser(t);
+    await patch(session.cookie, { name: 'Ada King', email: 'other@example.com' }).expect(400);
+    await patch(session.cookie, { name: 'Ada King' }).expect(200);
+    await login(session.user.email, 'Password123').expect(200);
+  });
+
+  it('returns 401 if the account was deleted mid-session', async () => {
+    const session = await registerUser(t);
+    await t.dataSource.query(`DELETE FROM users WHERE id = $1`, [session.user.id]);
+    await patch(session.cookie, { name: 'Ada King' }).expect(401);
+  });
 });
 
 describe('PATCH /api/auth/me/password', () => {

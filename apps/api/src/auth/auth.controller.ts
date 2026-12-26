@@ -67,7 +67,7 @@ export class AuthController {
     return this.auth.updateMe(user, dto);
   }
 
-  /** Renames the signed-in user. Returns the updated user. Stub: 501 until implemented. */
+  /** Renames the signed-in user. Returns the updated user. */
   @AuthThrottle()
   @Patch('me/profile')
   updateProfile(@CurrentUser() user: AuthUser, @Body() dto: UpdateProfileDto): Promise<UserDto> {

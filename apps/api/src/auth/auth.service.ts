@@ -2,7 +2,6 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
-  NotImplementedException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -126,24 +125,14 @@ export class AuthService {
   }
 
   /**
-   * TODO(profile): implement, then turn the `it.todo`s in auth.int-spec.ts into tests.
-   *
-   * Pseudocode:
-   *   user = await this.users.findOneBy({ id: auth.userId })
-   *   if user is null:
-   *       throw UnauthorizedException('Not authenticated')   // account deleted mid-session
-   *   user.name = dto.name                                   // already trimmed + validated by the DTO
-   *   saved = await this.users.save(user)
-   *   return toUserDto(saved)                                // never return passwordHash
-   *
-   * Notes:
-   *   - No password needed: the session cookie already proves who this is.
-   *   - Email changes are out of scope (would need re-verification).
+   * Renames the signed-in user. No password needed: the session already proves who this is.
+   * Email changes are out of scope (they would need re-verification).
    */
   async updateProfile(auth: AuthUser, dto: UpdateProfileDto): Promise<UserDto> {
-    void auth;
-    void dto;
-    throw new NotImplementedException('Updating the profile is not implemented yet');
+    const user = await this.users.findOneBy({ id: auth.userId });
+    if (!user) throw new UnauthorizedException('Not authenticated');
+    user.name = dto.name;
+    return toUserDto(await this.users.save(user));
   }
 
   /**

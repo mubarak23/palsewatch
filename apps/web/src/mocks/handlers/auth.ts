@@ -1,8 +1,10 @@
 import {
   type AuthResponse,
+  changePasswordSchema,
   loginSchema,
   registerSchema,
   updateMeSchema,
+  updateProfileSchema,
   updateWorkspaceSchema,
 } from '@pulsewatch/shared';
 import { http, HttpResponse } from 'msw';
@@ -80,6 +82,35 @@ export const authHandlers = [
       user.password = newPassword;
     }
     if (name) user.name = name;
+    return HttpResponse.json(toUserDto(user));
+  }),
+
+  http.patch(api('/auth/me/profile'), async ({ request }) => {
+    await networkDelay();
+    const user = currentUser();
+    if (!user) return unauthorized();
+    const parsed = updateProfileSchema.safeParse(await readJson(request));
+    if (!parsed.success) return validationError(parsed.error);
+    user.name = parsed.data.name;
+    return HttpResponse.json(toUserDto(user));
+  }),
+
+  http.patch(api('/auth/me/password'), async ({ request }) => {
+    await networkDelay();
+    const user = currentUser();
+    if (!user) return unauthorized();
+    const parsed = changePasswordSchema.safeParse(await readJson(request));
+    if (!parsed.success) return validationError(parsed.error);
+    const { currentPassword, newPassword } = parsed.data;
+    const fail = (field: string, message: string) =>
+      errorResponse(400, message, [{ field, message }]);
+    if (currentPassword !== user.password) {
+      return fail('currentPassword', 'Current password is incorrect');
+    }
+    if (newPassword === currentPassword) {
+      return fail('newPassword', 'New password must be different from the current one');
+    }
+    user.password = newPassword;
     return HttpResponse.json(toUserDto(user));
   }),
 
