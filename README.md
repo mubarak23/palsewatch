@@ -108,6 +108,7 @@ Open http://localhost:3000 and log in with the demo account (or register). To mo
 | `pnpm build`                                                          | builds every package                                   |
 | `pnpm lint` / `pnpm typecheck` / `pnpm test`                          | run across the workspace via turbo                     |
 | `pnpm test:int`                                                       | API integration tests (`<db>_test` database)           |
+| `pnpm test:e2e`                                                       | build the E2E stack, then run the Playwright suite     |
 | `pnpm format:check`                                                   | Prettier check (CI runs it)                            |
 | `pnpm --filter api seed`                                              | (re)create the demo account and data (not production)  |
 | `pnpm --filter api start:api` / `start:worker`                        | run the built API / worker                             |
@@ -119,11 +120,41 @@ Open http://localhost:3000 and log in with the demo account (or register). To mo
 
 - **Unit tests:** Jest for the API, Vitest and Testing Library for the web app.
 - **Integration tests** (`pnpm test:int`): run the real Nest app against Postgres and Redis. They create and migrate their own `<db>_test` database, use their own BullMQ prefix, and never send real email.
+- **End-to-end tests** (`pnpm test:e2e`, in [`e2e/`](e2e/)): Playwright drives the real web app, API and worker against a fake target server whose `/health` switches between 200 and 503. See [E2E tests](#e2e-tests).
 - **CI** (`.github/workflows/ci.yml`) runs on every pull request and every push to `main`:
   - format, lint, typecheck and unit tests;
   - integration tests against Postgres 16 and Redis 7 service containers;
+  - the Playwright E2E suite, with its report uploaded as an artifact;
   - a build of every app;
   - a build of both Docker targets.
+
+### E2E tests
+
+`pnpm test:e2e` builds the API into `apps/api/dist-e2e` and the web app into `apps/web/.next-e2e`, then Playwright starts three servers and runs the specs. None of it touches a running dev stack:
+
+| Server        | Port | Notes                                                                   |
+| ------------- | ---- | ----------------------------------------------------------------------- |
+| Target server | 8080 | `GET /health`; `POST /__toggle?status=503` switches it                  |
+| API + worker  | 4100 | one process (`combined.js`); its own database and BullMQ prefix (`e2e`) |
+| Web           | 3100 | `next start` of the E2E build, proxying `/api` to port 4100             |
+
+The API runs with `ALLOW_PRIVATE_TARGETS=true`, failure and recovery thresholds of 2, `E2E_MIN_INTERVAL=5` and no Resend key (alert emails are logged and recorded as sent). It never reads the repo's `.env`; every setting is in [`e2e/stack.ts`](e2e/stack.ts).
+
+```bash
+pnpm --filter e2e exec playwright install chromium   # once
+# The database is dropped and recreated on every run; its name must contain "e2e".
+export E2E_DATABASE_URL=postgres://pulsewatch:pulsewatch@localhost:5432/pulsewatch_e2e  # the default
+pnpm test:e2e
+pnpm --filter e2e e2e        # re-run without rebuilding
+pnpm --filter e2e e2e:ui     # Playwright UI mode
+```
+
+Specs:
+
+- `monitoring.spec.ts`: register; add an email alert channel; create a monitor for the target (then switch it to the 5 s E2E interval, which the form doesn't offer); see it **UP** on the dashboard and the monitors list; switch the target to 503 and see **DOWN** and an open incident within 30 s; see a "Monitor down" delivery marked Sent; switch back and see the incident resolve with "Incident resolved" on its timeline.
+- `mobile.spec.ts`: on an iPhone 13 viewport, the menu opens and reaches the monitors page.
+
+The SSRF guard only allows ports 80, 443, 8080 and 8443, so the target uses 8080 (`E2E_TARGET_PORT=8443` if 8080 is taken).
 
 ## Docker
 
@@ -329,7 +360,6 @@ The full list, with defaults, is in [.env.example](.env.example) and validated a
 ## Known limitations
 
 - **SSE through Vercel's rewrite has not been tested on Vercel itself.** If Vercel buffers or cuts long responses, the client reconnects and refetches, so the page stays correct but updates arrive late. The fallback is to connect `EventSource` straight to the API on a shared parent domain (see DECISIONS).
-- No end-to-end browser tests yet (Playwright; see [Roadmap](#roadmap)). Unit and integration tests cover the API and components.
 - Check history is kept for 30 days, so the 90-day uptime bar fills up over time.
 - **Free-plan hosting:** a cold start takes about a minute if the backend ever sleeps; Supabase's 500 MB holds roughly 30 monitors checked every minute for 30 days; Supabase pauses projects after a week of inactivity (constant checks should prevent it, but Supabase doesn't define "activity").
 
@@ -342,16 +372,16 @@ Remaining work, in suggested order. Items come from the original build spec unle
 - [x] **Settings: profile and password.** A profile form (name) and a change-password form (current and new password), using `PATCH /api/auth/me/profile` and `PATCH /api/auth/me/password`.
 - [x] **Remove `PATCH /api/auth/me`.** Replaced by `PATCH /api/auth/me/profile` and `PATCH /api/auth/me/password`.
 - [x] **Settings: danger zone** with a logout button (also still in the user menu).
-- [ ] **End-to-end tests (Playwright)** in `e2e/`, with a small target server whose `/health` can be switched between 200 and 503. The scenario:
-  - [ ] register a new user;
-  - [ ] create a monitor for the target server, and see it **UP** on the dashboard and the monitors list;
-  - [ ] switch the target to 503: within 30 s the monitor is **DOWN** and an incident is open;
-  - [ ] an alert delivery is recorded;
-  - [ ] switch back to 200: the incident resolves and the timeline shows "Incident resolved";
-  - [ ] on a phone viewport (iPhone 13), the menu opens and reaches the monitors page.
+- [x] **End-to-end tests (Playwright)** in `e2e/`, with a small target server whose `/health` can be switched between 200 and 503. The scenario:
+  - [x] register a new user;
+  - [x] create a monitor for the target server, and see it **UP** on the dashboard and the monitors list;
+  - [x] switch the target to 503: within 30 s the monitor is **DOWN** and an incident is open;
+  - [x] an alert delivery is recorded;
+  - [x] switch back to 200: the incident resolves and the timeline shows "Incident resolved";
+  - [x] on a phone viewport (iPhone 13), the menu opens and reaches the monitors page.
 - [ ] **Accessibility audit:** axe checks in Playwright on the main pages, with 0 serious violations.
 - [ ] **Mobile polish pass** at 375 px across every page.
-- [ ] **Playwright in CI:** an E2E job that builds and starts the stack, with the Playwright report uploaded as an artifact.
+- [x] **Playwright in CI:** an E2E job that builds and starts the stack, with the Playwright report uploaded as an artifact.
 
 ### Production checks
 
