@@ -2,7 +2,6 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
-  NotImplementedException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -15,13 +14,7 @@ import { isUniqueViolation } from '../common/utils/pg-errors';
 import { User, Workspace } from '../database/entities';
 import { generateSlug } from '../workspaces/slug';
 import { toWorkspaceDto } from '../workspaces/workspaces.service';
-import type {
-  ChangePasswordDto,
-  LoginDto,
-  RegisterDto,
-  UpdateMeDto,
-  UpdateProfileDto,
-} from './dto/auth.dto';
+import type { ChangePasswordDto, LoginDto, RegisterDto, UpdateProfileDto } from './dto/auth.dto';
 
 export const DUPLICATE_EMAIL_MESSAGE = 'An account with this email already exists';
 export const INVALID_CREDENTIALS_MESSAGE = 'Invalid email or password';
@@ -102,48 +95,15 @@ export class AuthService {
     return { user: toUserDto(user), workspace: toWorkspaceDto(workspace) };
   }
 
-  async updateMe(auth: AuthUser, dto: UpdateMeDto): Promise<UserDto> {
-    const user = await this.findWithPassword({ id: auth.userId });
-    if (!user) throw new UnauthorizedException('Not authenticated');
-
-    if (dto.newPassword !== undefined) {
-      const fail = (message: string) =>
-        new BadRequestException({
-          message,
-          details: [{ field: 'currentPassword', message }],
-        });
-      if (!dto.currentPassword) {
-        throw fail('Current password is required to set a new password');
-      }
-      if (!(await argon2.verify(user.passwordHash, dto.currentPassword))) {
-        throw fail('Current password is incorrect');
-      }
-      user.passwordHash = await argon2.hash(dto.newPassword, { type: argon2.argon2id });
-    }
-    if (dto.name !== undefined) user.name = dto.name;
-
-    return toUserDto(await this.users.save(user));
-  }
-
   /**
-   * TODO(profile): implement, then turn the `it.todo`s in auth.int-spec.ts into tests.
-   *
-   * Pseudocode:
-   *   user = await this.users.findOneBy({ id: auth.userId })
-   *   if user is null:
-   *       throw UnauthorizedException('Not authenticated')   // account deleted mid-session
-   *   user.name = dto.name                                   // already trimmed + validated by the DTO
-   *   saved = await this.users.save(user)
-   *   return toUserDto(saved)                                // never return passwordHash
-   *
-   * Notes:
-   *   - No password needed: the session cookie already proves who this is.
-   *   - Email changes are out of scope (would need re-verification).
+   * Renames the signed-in user. No password needed: the session already proves who this is.
+   * Email changes are out of scope (they would need re-verification).
    */
   async updateProfile(auth: AuthUser, dto: UpdateProfileDto): Promise<UserDto> {
-    void auth;
-    void dto;
-    throw new NotImplementedException('Updating the profile is not implemented yet');
+    const user = await this.users.findOneBy({ id: auth.userId });
+    if (!user) throw new UnauthorizedException('Not authenticated');
+    user.name = dto.name;
+    return toUserDto(await this.users.save(user));
   }
 
   /**

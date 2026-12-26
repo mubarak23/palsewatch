@@ -6,13 +6,20 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { qk } from '@/lib/query-keys';
 import { accountApi } from './api';
 
-export function useChangePassword() {
+/** Puts the returned user into the cached session ({ user, workspace }), leaving the rest. */
+function useSetCachedUser() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: accountApi.changePassword,
-    // qk.me holds { user, workspace }: patch the user in place. Don't clear() the cache,
-    // the session is unchanged and other pages' data is still valid.
-    onSuccess: (user: UserDto) =>
-      queryClient.setQueryData<AuthResponse>(qk.me, (old) => old && { ...old, user }),
-  });
+  return (user: UserDto) =>
+    queryClient.setQueryData<AuthResponse>(qk.me, (old) => old && { ...old, user });
+}
+
+export function useUpdateProfile() {
+  const setCachedUser = useSetCachedUser();
+  return useMutation({ mutationFn: accountApi.updateProfile, onSuccess: setCachedUser });
+}
+
+export function useChangePassword() {
+  const setCachedUser = useSetCachedUser();
+  // Don't clear() the cache: the session is unchanged and other pages' data is still valid.
+  return useMutation({ mutationFn: accountApi.changePassword, onSuccess: setCachedUser });
 }

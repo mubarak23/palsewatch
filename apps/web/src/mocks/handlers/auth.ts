@@ -1,8 +1,9 @@
 import {
   type AuthResponse,
+  changePasswordSchema,
   loginSchema,
   registerSchema,
-  updateMeSchema,
+  updateProfileSchema,
   updateWorkspaceSchema,
 } from '@pulsewatch/shared';
 import { http, HttpResponse } from 'msw';
@@ -63,23 +64,32 @@ export const authHandlers = [
     return body ? HttpResponse.json(body) : unauthorized();
   }),
 
-  http.patch(api('/auth/me'), async ({ request }) => {
+  http.patch(api('/auth/me/profile'), async ({ request }) => {
     await networkDelay();
     const user = currentUser();
     if (!user) return unauthorized();
-    const parsed = updateMeSchema.safeParse(await readJson(request));
+    const parsed = updateProfileSchema.safeParse(await readJson(request));
     if (!parsed.success) return validationError(parsed.error);
+    user.name = parsed.data.name;
+    return HttpResponse.json(toUserDto(user));
+  }),
 
-    const { name, currentPassword, newPassword } = parsed.data;
-    if (newPassword) {
-      if (currentPassword !== user.password) {
-        return errorResponse(400, 'Validation failed', [
-          { field: 'currentPassword', message: 'Current password is incorrect' },
-        ]);
-      }
-      user.password = newPassword;
+  http.patch(api('/auth/me/password'), async ({ request }) => {
+    await networkDelay();
+    const user = currentUser();
+    if (!user) return unauthorized();
+    const parsed = changePasswordSchema.safeParse(await readJson(request));
+    if (!parsed.success) return validationError(parsed.error);
+    const { currentPassword, newPassword } = parsed.data;
+    const fail = (field: string, message: string) =>
+      errorResponse(400, message, [{ field, message }]);
+    if (currentPassword !== user.password) {
+      return fail('currentPassword', 'Current password is incorrect');
     }
-    if (name) user.name = name;
+    if (newPassword === currentPassword) {
+      return fail('newPassword', 'New password must be different from the current one');
+    }
+    user.password = newPassword;
     return HttpResponse.json(toUserDto(user));
   }),
 

@@ -7,13 +7,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { AUTH_LIMIT, MINUTE_MS } from '../common/throttle/throttle';
 import { AuthService } from './auth.service';
-import {
-  ChangePasswordDto,
-  LoginDto,
-  RegisterDto,
-  UpdateMeDto,
-  UpdateProfileDto,
-} from './dto/auth.dto';
+import { ChangePasswordDto, LoginDto, RegisterDto, UpdateProfileDto } from './dto/auth.dto';
 import { clearSessionCookie, setSessionCookie } from './session-cookie';
 
 /** Spec §6.1: 10/min on auth endpoints. `GET /auth/me` keeps the global limit (it runs on every page load). */
@@ -61,13 +55,7 @@ export class AuthController {
     return this.auth.me(user);
   }
 
-  @AuthThrottle()
-  @Patch('me')
-  updateMe(@CurrentUser() user: AuthUser, @Body() dto: UpdateMeDto): Promise<UserDto> {
-    return this.auth.updateMe(user, dto);
-  }
-
-  /** Renames the signed-in user. Returns the updated user. Stub: 501 until implemented. */
+  /** Renames the signed-in user. Returns the updated user. */
   @AuthThrottle()
   @Patch('me/profile')
   updateProfile(@CurrentUser() user: AuthUser, @Body() dto: UpdateProfileDto): Promise<UserDto> {
