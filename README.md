@@ -340,8 +340,8 @@ Remaining work, in suggested order. Items come from the original build spec unle
 ### MVP
 
 - [x] **Settings: profile and password.** A profile form (name) and a change-password form (current and new password), using `PATCH /api/auth/me/profile` and `PATCH /api/auth/me/password`.
-- [ ] **Remove `PATCH /api/auth/me`.** The settings forms no longer use it; delete the route, `UpdateMeDto`, `updateMeSchema` and its MSW handler.
-- [ ] **Settings: danger zone** with a logout button. Logout is currently only in the user menu.
+- [x] **Remove `PATCH /api/auth/me`.** Replaced by `PATCH /api/auth/me/profile` and `PATCH /api/auth/me/password`.
+- [x] **Settings: danger zone** with a logout button (also still in the user menu).
 - [ ] **End-to-end tests (Playwright)** in `e2e/`, with a small target server whose `/health` can be switched between 200 and 503. The scenario:
   - [ ] register a new user;
   - [ ] create a monitor for the target server, and see it **UP** on the dashboard and the monitors list;

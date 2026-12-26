@@ -160,38 +160,6 @@ describe('session', () => {
   });
 });
 
-describe('PATCH /api/auth/me', () => {
-  it('updates the name', async () => {
-    const session = await registerUser(t);
-    const res = await t
-      .http()
-      .patch('/api/auth/me')
-      .set('Cookie', session.cookie)
-      .send({ name: 'Ada King' })
-      .expect(200);
-    expect(res.body).toEqual({ ...session.user, name: 'Ada King' });
-  });
-
-  it('changes the password only with the correct current password', async () => {
-    const session = await registerUser(t);
-    const patch = (body: object) =>
-      t.http().patch('/api/auth/me').set('Cookie', session.cookie).send(body);
-
-    const missing = await patch({ newPassword: 'NewPassword456' }).expect(400);
-    expect(missing.body.details).toEqual([
-      { field: 'currentPassword', message: 'Current password is required to set a new password' },
-    ]);
-    const wrong = await patch({ currentPassword: 'nope', newPassword: 'NewPassword456' }).expect(
-      400,
-    );
-    expect(wrong.body.details[0].message).toBe('Current password is incorrect');
-
-    await patch({ currentPassword: 'Password123', newPassword: 'NewPassword456' }).expect(200);
-    await login(session.user.email, 'Password123').expect(401);
-    await login(session.user.email, 'NewPassword456').expect(200);
-  });
-});
-
 describe('PATCH /api/auth/me/profile', () => {
   const patch = (cookie: string | null, body: object) => {
     const req = t.http().patch('/api/auth/me/profile');

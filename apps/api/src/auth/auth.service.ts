@@ -14,13 +14,7 @@ import { isUniqueViolation } from '../common/utils/pg-errors';
 import { User, Workspace } from '../database/entities';
 import { generateSlug } from '../workspaces/slug';
 import { toWorkspaceDto } from '../workspaces/workspaces.service';
-import type {
-  ChangePasswordDto,
-  LoginDto,
-  RegisterDto,
-  UpdateMeDto,
-  UpdateProfileDto,
-} from './dto/auth.dto';
+import type { ChangePasswordDto, LoginDto, RegisterDto, UpdateProfileDto } from './dto/auth.dto';
 
 export const DUPLICATE_EMAIL_MESSAGE = 'An account with this email already exists';
 export const INVALID_CREDENTIALS_MESSAGE = 'Invalid email or password';
@@ -99,29 +93,6 @@ export class AuthService {
     // A valid token for a deleted account is treated as logged out.
     if (!user || !workspace) throw new UnauthorizedException('Not authenticated');
     return { user: toUserDto(user), workspace: toWorkspaceDto(workspace) };
-  }
-
-  async updateMe(auth: AuthUser, dto: UpdateMeDto): Promise<UserDto> {
-    const user = await this.findWithPassword({ id: auth.userId });
-    if (!user) throw new UnauthorizedException('Not authenticated');
-
-    if (dto.newPassword !== undefined) {
-      const fail = (message: string) =>
-        new BadRequestException({
-          message,
-          details: [{ field: 'currentPassword', message }],
-        });
-      if (!dto.currentPassword) {
-        throw fail('Current password is required to set a new password');
-      }
-      if (!(await argon2.verify(user.passwordHash, dto.currentPassword))) {
-        throw fail('Current password is incorrect');
-      }
-      user.passwordHash = await argon2.hash(dto.newPassword, { type: argon2.argon2id });
-    }
-    if (dto.name !== undefined) user.name = dto.name;
-
-    return toUserDto(await this.users.save(user));
   }
 
   /**

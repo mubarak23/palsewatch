@@ -37,18 +37,6 @@ export const registerFormSchema = registerSchema
   });
 export type RegisterFormInput = z.infer<typeof registerFormSchema>;
 
-export const updateMeSchema = z
-  .object({
-    name: z.string().trim().min(1).max(100).optional(),
-    currentPassword: z.string().min(1).optional(),
-    newPassword: passwordSchema.optional(),
-  })
-  .refine((v) => !v.newPassword || !!v.currentPassword, {
-    path: ['currentPassword'],
-    message: 'Current password is required to set a new password',
-  });
-export type UpdateMeInput = z.infer<typeof updateMeSchema>;
-
 /** Body of `PATCH /auth/me/profile`. */
 export const updateProfileSchema = z.object({
   name: z

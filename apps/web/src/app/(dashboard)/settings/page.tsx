@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { PageHeader } from '@/components/layout/page-header';
+import { DangerZoneCard } from '@/features/account/danger-zone-card';
 import { PasswordCard } from '@/features/account/password-card';
 import { ProfileCard } from '@/features/account/profile-card';
 import { SystemStatusCard } from '@/features/system/system-status-card';
@@ -16,6 +17,9 @@ export default function SettingsPage() {
         <PasswordCard />
         <WorkspaceSettingsCard />
         <SystemStatusCard />
+        <div className="lg:col-span-2">
+          <DangerZoneCard />
+        </div>
       </div>
     </>
   );

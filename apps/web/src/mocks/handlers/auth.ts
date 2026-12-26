@@ -3,7 +3,6 @@ import {
   changePasswordSchema,
   loginSchema,
   registerSchema,
-  updateMeSchema,
   updateProfileSchema,
   updateWorkspaceSchema,
 } from '@pulsewatch/shared';
@@ -63,26 +62,6 @@ export const authHandlers = [
     await networkDelay();
     const body = sessionBody();
     return body ? HttpResponse.json(body) : unauthorized();
-  }),
-
-  http.patch(api('/auth/me'), async ({ request }) => {
-    await networkDelay();
-    const user = currentUser();
-    if (!user) return unauthorized();
-    const parsed = updateMeSchema.safeParse(await readJson(request));
-    if (!parsed.success) return validationError(parsed.error);
-
-    const { name, currentPassword, newPassword } = parsed.data;
-    if (newPassword) {
-      if (currentPassword !== user.password) {
-        return errorResponse(400, 'Validation failed', [
-          { field: 'currentPassword', message: 'Current password is incorrect' },
-        ]);
-      }
-      user.password = newPassword;
-    }
-    if (name) user.name = name;
-    return HttpResponse.json(toUserDto(user));
   }),
 
   http.patch(api('/auth/me/profile'), async ({ request }) => {
