@@ -75,6 +75,56 @@ describe('applyLiveEvent', () => {
     expect(list.data[1]).toEqual(monitor({ id: 'm2', name: 'Other' }));
   });
 
+  it('live events do not mark a list waiting for a refetch as fresh (new monitor shows up)', async () => {
+    const qc = newClient();
+    const listKey = qk.monitors.list({ page: 1, limit: 20 });
+    const otherKey = qk.monitors.list({ page: 2, limit: 20 });
+    qc.setQueryData(listKey, page(monitor({ id: 'm2', name: 'Other' })));
+    qc.setQueryData(otherKey, page(monitor()));
+    // Creating m1 invalidates every list; the list page is not mounted, so nothing refetches yet.
+    await qc.invalidateQueries({ queryKey: qk.monitors.all, refetchType: 'none' });
+    const before = qc.getQueryState(listKey)!.dataUpdatedAt;
+
+    // The new monitor's first check arrives while the user is on its details page.
+    await applyLiveEvent(
+      qc,
+      'monitor.checked',
+      {
+        monitorId: 'm1',
+        result: 'SUCCESS' as never,
+        httpStatus: 200,
+        responseTimeMs: 40,
+        checkedAt: '2026-12-23T10:01:00.000Z',
+        status: MonitorStatus.UP,
+      },
+      notify(),
+    );
+
+    // Both pages still refetch when /monitors mounts, so the new monitor appears.
+    expect(qc.getQueryState(listKey)).toMatchObject({ isInvalidated: true, dataUpdatedAt: before });
+    expect(qc.getQueryState(otherKey)!.isInvalidated).toBe(true);
+    expect(qc.getQueryData(otherKey)).toEqual(page(monitor()));
+  });
+
+  it('live events leave list pages without that monitor untouched', async () => {
+    const qc = newClient();
+    const listKey = qk.monitors.list({ page: 1, limit: 20 });
+    const data = page(monitor({ id: 'm2', name: 'Other' }));
+    qc.setQueryData(listKey, data);
+    const before = qc.getQueryState(listKey)!.dataUpdatedAt;
+    await new Promise((r) => setTimeout(r, 5));
+
+    await applyLiveEvent(
+      qc,
+      'monitor.status_changed',
+      { monitorId: 'm1', from: MonitorStatus.PENDING, to: MonitorStatus.UP },
+      notify(),
+    );
+
+    expect(qc.getQueryData(listKey)).toBe(data);
+    expect(qc.getQueryState(listKey)!.dataUpdatedAt).toBe(before);
+  });
+
   it('monitor.checked never moves a monitor back to an older result', async () => {
     const qc = newClient();
     qc.setQueryData(qk.monitors.detail('m1'), monitor());
