@@ -22,14 +22,14 @@ describe('Dashboard', () => {
     expect(await screen.findByText('5/8')).toBeInTheDocument();
     expect(statValue('Total monitors').getByText('8')).toBeInTheDocument();
     expect(statValue('Open incidents').getByText('1')).toBeInTheDocument();
-    expect(await screen.findByRole('link', { name: 'Open Payment API' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Open Payment API' })).toBeInTheDocument();
     expect(await screen.findByText('Payment API is down')).toBeInTheDocument();
   });
 
   it('syncs the range to the URL', async () => {
     renderWithProviders(<DashboardView />);
     await screen.findByText('5/8');
-    fireEvent.mouseDown(screen.getByRole('tab', { name: '7d' }));
+    fireEvent.click(screen.getByRole('button', { name: '7d' }));
     expect(currentHref()).toBe('/dashboard?range=7d');
     expect(await screen.findByText('Uptime (7d)')).toBeInTheDocument();
   });

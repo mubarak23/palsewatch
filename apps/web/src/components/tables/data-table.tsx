@@ -57,11 +57,11 @@ export function DataTable<TData>({
   isLoading?: boolean;
   skeletonRows?: number;
   emptyState?: ReactNode;
-  /** Makes rows clickable and keyboard-activatable (Enter). */
+  /** Makes rows clickable, plus a hidden "open" button per row for keyboard and screen readers. */
   onRowClick?: (row: TData) => void;
   /** Limit clickability to some rows (e.g. failed checks only). Defaults to all rows. */
   isRowClickable?: (row: TData) => boolean;
-  /** Accessible name for clickable rows, e.g. "Open Payment API". */
+  /** Name of the hidden button of a clickable row, e.g. "Open Payment API". */
   getRowLabel?: (row: TData) => string;
   caption?: string;
   className?: string;
@@ -81,17 +81,16 @@ export function DataTable<TData>({
 
   const visibleColumns = table.getVisibleLeafColumns();
 
+  const isClickable = (row: Row<TData>) => !!onRowClick && (isRowClickable?.(row.original) ?? true);
+
+  // Clickable rows stay real table rows. The mouse clicks the row; keyboard and screen reader
+  // users get a visually hidden button in the first cell, whose click bubbles to the row.
   const rowProps = (row: Row<TData>) =>
-    onRowClick && (isRowClickable?.(row.original) ?? true)
+    isClickable(row)
       ? {
-          role: 'link' as const,
-          tabIndex: 0,
-          'aria-label': getRowLabel?.(row.original),
-          className: 'cursor-pointer focus-visible:bg-muted/60 focus-visible:outline-none',
-          onClick: () => onRowClick(row.original),
-          onKeyDown: (e: React.KeyboardEvent) => {
-            if (e.key === 'Enter' && e.target === e.currentTarget) onRowClick(row.original);
-          },
+          className:
+            'cursor-pointer has-[[data-row-action]:focus-visible]:bg-muted/60 has-[[data-row-action]:focus-visible]:outline-2 has-[[data-row-action]:focus-visible]:-outline-offset-2 has-[[data-row-action]:focus-visible]:outline-ring',
+          onClick: () => onRowClick?.(row.original),
         }
       : {};
 
@@ -149,8 +148,16 @@ export function DataTable<TData>({
           ) : (
             table.getRowModel().rows.map((row) => (
               <TableRow key={row.id} {...rowProps(row)}>
-                {row.getVisibleCells().map((cell) => (
+                {row.getVisibleCells().map((cell, i) => (
                   <TableCell key={cell.id} className={cell.column.columnDef.meta?.className}>
+                    {i === 0 && isClickable(row) && (
+                      <button
+                        type="button"
+                        data-row-action
+                        className="sr-only"
+                        aria-label={getRowLabel?.(row.original) ?? 'Open'}
+                      />
+                    )}
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                   </TableCell>
                 ))}

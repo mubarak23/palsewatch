@@ -17,21 +17,43 @@ export interface Notifier {
 
 type Patch = Partial<MonitorDto>;
 
-/** Patches one monitor in its detail cache and in every cached list page. */
+/**
+ * Patches one monitor in its detail cache and in the cached list pages that contain it.
+ *
+ * Writing to a query with setQueryData marks it fresh again (it clears `isInvalidated` and
+ * resets `dataUpdatedAt`). So a query that is waiting for a refetch is left alone: it gets
+ * the new state from the server when it refetches. Patching it would cancel that refetch.
+ * Example: creating a monitor invalidates the lists. The new monitor's first check event then
+ * arrived while the user was on its details page, re-freshened the old list, and /monitors
+ * showed the list without the new monitor until a reload. Pages without the monitor are
+ * skipped too: returning `undefined` from the updater leaves them as they are.
+ */
 function patchMonitor(
   queryClient: QueryClient,
   id: string,
   patch: (m: MonitorDto) => Patch | null,
 ): void {
+  const pending = (queryKey: readonly unknown[]) =>
+    queryClient.getQueryState(queryKey)?.isInvalidated ?? false;
   const apply = (m: MonitorDto): MonitorDto => {
-    if (m.id !== id) return m;
     const p = patch(m);
     return p ? { ...m, ...p } : m;
   };
-  queryClient.setQueryData<MonitorDto>(qk.monitors.detail(id), (old) => (old ? apply(old) : old));
-  queryClient.setQueriesData<Paginated<MonitorDto>>({ queryKey: qk.monitors.lists }, (old) =>
-    old ? { ...old, data: old.data.map(apply) } : old,
-  );
+
+  const detailKey = qk.monitors.detail(id);
+  if (!pending(detailKey)) {
+    queryClient.setQueryData<MonitorDto>(detailKey, (old) => (old ? apply(old) : undefined));
+  }
+
+  for (const [listKey, old] of queryClient.getQueriesData<Paginated<MonitorDto>>({
+    queryKey: qk.monitors.lists,
+  })) {
+    if (!old?.data.some((m) => m.id === id) || pending(listKey)) continue;
+    queryClient.setQueryData<Paginated<MonitorDto>>(listKey, {
+      ...old,
+      data: old.data.map((m) => (m.id === id ? apply(m) : m)),
+    });
+  }
 }
 
 function cachedMonitorName(queryClient: QueryClient, id: string): string | undefined {

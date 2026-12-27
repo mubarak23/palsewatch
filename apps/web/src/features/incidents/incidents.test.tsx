@@ -12,7 +12,9 @@ import { IncidentsTable } from './incidents-table';
 
 vi.mock('next/navigation', () => import('@/test/next-navigation'));
 
-const incidentRows = () => screen.getAllByRole('link', { name: /^Open incident: / });
+/** Table rows, found through each row's hidden "Open incident: …" button. */
+const incidentRows = () =>
+  screen.getAllByRole('button', { name: /^Open incident: / }).map((b) => b.closest('tr')!);
 
 describe('IncidentsTable', () => {
   beforeEach(() => resetNavigation('/incidents'));
@@ -33,7 +35,7 @@ describe('IncidentsTable', () => {
     renderWithProviders(<IncidentsTable />);
     await waitFor(() => expect(incidentRows().length).toBeGreaterThan(0));
 
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Open' }), { button: 0 });
+    fireEvent.click(screen.getByRole('button', { name: 'Open', pressed: false }));
     await waitFor(() => expect(currentHref()).toBe('/incidents?status=open'));
 
     const open = db.current.incidents.filter((i) => i.status === IncidentStatus.OPEN);
