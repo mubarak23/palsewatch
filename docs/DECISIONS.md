@@ -255,6 +255,13 @@ Agreed before starting: the incident-engine stub flips DOWN/UP only after `INCID
   - **Range and incident filters** were Radix Tabs without tab panels (dangling `aria-controls`). They are now a `SegmentedControl`: `aria-pressed` buttons in a labelled group, like the monitors status filter.
   - **Clickable table rows** were `role="link"` with an `aria-label` that didn't contain their visible text, and they hid the table's row semantics. Rows are plain rows again (mouse click on the row); a visually hidden "Open …" button in the first cell serves keyboard and screen reader users, and its click bubbles to the row.
   - **User menu button:** named "Open user menu, EU" so the visible initials are part of its name (WCAG 2.5.3). axe ignores parenthesised text, so "(EU)" would not count.
+- **Mobile polish (`layout.spec.ts`).** Every page and the main overlays (navigation sheet, user menu, delete dialog, check details sheet, add channel dialog) at 375x667 with deliberately long names and URLs. Fails on: page-level horizontal scroll; an element outside the viewport or outside its nearest scrolling/clipping box (except tables and `<pre>`, which are meant to scroll); a table that needs its own horizontal scroll; axe `target-size` (WCAG 2.5.8). It measures after entry animations finish (infinite ones ignored), since a sheet sliding in reads as overflow. `LAYOUT_SHOTS_DIR` saves screenshots for a visual pass. Fixes it led to:
+  - **Grids without a base column template** (`grid lg:grid-cols-3`) size their single implicit column to content, so one wide table or unbreakable URL stretched the dashboard to 487 px and the incident page to 624 px. Responsive grids now start from `grid-cols-1` (`minmax(0, 1fr)`).
+  - **Tables fit at 375 px** instead of scrolling: name/title cells cap their width lower on phones (`max-w-28`...`max-w-40`, wider from `sm`), and secondary columns hide below `sm` (incident duration, the failed-checks HTTP status, which the error text already names). The incidents "Started" cell may wrap on phones.
+  - **Card side padding** is `px-4` on phones, `px-6` from `sm`, which gives tables and forms 16 px more width.
+  - **DataTable empty state** inherited the cells' `whitespace-nowrap` and ran off screen; it wraps now.
+  - **Page titles** wrap on phones instead of truncating (`sm:truncate` keeps one line on wider screens).
+  - **Settings:** "Save profile" is full width on phones like the other settings buttons.
 
 ### Part 5: CI, Docker and deployment
 
@@ -324,5 +331,5 @@ Agreed before starting: the incident-engine stub flips DOWN/UP only after `INCID
 - **No egress filtering on Render's free plan, and the worker shares a process with the API:** the SSRF guard is the only protection against internal targets. A hardened deploy runs the worker separately, in its own network with firewall egress rules.
 - **`TRUST_PROXY_HOPS=2` on Render is unmeasured:** how many `X-Forwarded-For` entries Render's proxy adds behind Vercel needs checking after the first deploy.
 - **Free-plan limits:** cold starts (about a minute) if the service sleeps; Supabase pauses projects after a week of inactivity, and its 500 MB caps how many monitors 30 days of checks can hold.
-- **Part 4 (remaining):** the mobile polish pass. The Playwright suite, its axe checks and the CI job exist (`e2e/`); the public status page is scanned by axe but has no E2E flow.
+- **Part 4:** done. The Playwright suite, its axe checks, the 375 px layout checks and the CI job exist (`e2e/`); the public status page is scanned by axe and the layout spec but has no E2E flow of its own.
 - **First real deploy not done:** the Render Blueprint, Supabase project and Vercel project need the owner's accounts.

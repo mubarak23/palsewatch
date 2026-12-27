@@ -54,7 +54,7 @@ export function LatestChecks({ className }: { className?: string }) {
                 <TableCell>
                   <Link
                     href={`/monitors/${c.monitorId}`}
-                    className="block max-w-40 truncate font-medium underline-offset-4 hover:underline"
+                    className="block max-w-28 truncate font-medium underline-offset-4 sm:max-w-40 hover:underline"
                   >
                     {c.monitorName}
                   </Link>

@@ -38,10 +38,7 @@ export async function eventually(
   }).toPass({ timeout, intervals: [1_000, 2_000] });
 }
 
-/**
- * A table body row containing `text`. Matched by markup, not role: clickable rows in the app
- * use role="link", so they are not exposed as rows.
- */
+/** A table body row containing `text` (clickable rows open on click). */
 export function tableRow(scope: Page | Locator, text: string | RegExp): Locator {
   return scope.locator('tbody tr').filter({ hasText: text });
 }

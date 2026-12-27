@@ -153,6 +153,7 @@ Specs:
 
 - `monitoring.spec.ts`: register; add an email alert channel; create a monitor for the target (then switch it to the 5 s E2E interval, which the form doesn't offer); see it **UP** on the dashboard and the monitors list; switch the target to 503 and see **DOWN** and an open incident within 30 s; see a "Monitor down" delivery marked Sent; switch back and see the incident resolve with "Incident resolved" on its timeline.
 - `mobile.spec.ts`: on an iPhone 13 viewport, the menu opens and reaches the monitors page.
+- `layout.spec.ts`: every page and the main overlays at 375 px with long names and URLs: no sideways page scroll, nothing outside the viewport or its scroll box, tables fit without scrolling, and tap targets pass axe `target-size`. `LAYOUT_SHOTS_DIR=/some/dir` saves a screenshot of each page.
 - `a11y.spec.ts`: [axe](https://github.com/dequelabs/axe-core) (WCAG 2.0/2.1 A and AA rules) on login, register, dashboard, monitors (list, new, details, edit), incidents (list and details, with a real incident), alerts, settings and the public status page, in light and dark themes. Any serious or critical violation fails; the full axe output is attached to the report.
 
 The SSRF guard only allows ports 80, 443, 8080 and 8443, so the target uses 8080 (`E2E_TARGET_PORT=8443` if 8080 is taken).
@@ -381,7 +382,7 @@ Remaining work, in suggested order. Items come from the original build spec unle
   - [x] switch back to 200: the incident resolves and the timeline shows "Incident resolved";
   - [x] on a phone viewport (iPhone 13), the menu opens and reaches the monitors page.
 - [x] **Accessibility audit:** axe checks in Playwright on the main pages, with 0 serious violations (`e2e/tests/a11y.spec.ts`, light and dark).
-- [ ] **Mobile polish pass** at 375 px across every page.
+- [x] **Mobile polish pass** at 375 px across every page (`e2e/tests/layout.spec.ts`).
 - [x] **Playwright in CI:** an E2E job that builds and starts the stack, with the Playwright report uploaded as an artifact.
 
 ### Production checks

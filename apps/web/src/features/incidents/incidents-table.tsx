@@ -39,7 +39,7 @@ function columns(now: number): ColumnDef<IncidentListItemDto, unknown>[] {
       id: 'title',
       header: 'Incident',
       cell: ({ row }) => (
-        <div className="min-w-0">
+        <div className="max-w-32 min-w-0 sm:max-w-xs">
           <p className="truncate font-medium">{row.original.title}</p>
           <p className="line-clamp-1 text-xs text-muted-foreground" title={row.original.cause}>
             {row.original.cause}
@@ -53,7 +53,13 @@ function columns(now: number): ColumnDef<IncidentListItemDto, unknown>[] {
       cell: ({ row }) => row.original.monitor.name,
       meta: { className: 'hidden md:table-cell' },
     },
-    { id: 'startedAt', header: 'Started', cell: ({ row }) => time(row.original.startedAt) },
+    {
+      id: 'startedAt',
+      header: 'Started',
+      cell: ({ row }) => time(row.original.startedAt),
+      // "59 minutes ago" may wrap on phones rather than push the status off screen.
+      meta: { className: 'whitespace-normal sm:whitespace-nowrap' },
+    },
     {
       id: 'resolvedAt',
       header: 'Resolved',
@@ -68,6 +74,7 @@ function columns(now: number): ColumnDef<IncidentListItemDto, unknown>[] {
           {formatDuration(incidentDurationSeconds(row.original, now))}
         </span>
       ),
+      meta: { className: 'hidden sm:table-cell' },
     },
     {
       id: 'severity',
