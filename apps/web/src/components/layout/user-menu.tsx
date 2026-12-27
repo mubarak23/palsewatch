@@ -22,14 +22,19 @@ export function getInitials(name: string): string {
 }
 
 export function UserMenu({ user, onLogout }: { user: UserDto; onLogout: () => void }) {
+  const initials = getInitials(user.name);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="rounded-full" aria-label="Open user menu">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="rounded-full"
+          // The visible initials must be part of the name (WCAG 2.5.3, Label in Name).
+          aria-label={`Open user menu, ${initials}`}
+        >
           <Avatar className="size-8">
-            <AvatarFallback className="text-xs font-medium">
-              {getInitials(user.name)}
-            </AvatarFallback>
+            <AvatarFallback className="text-xs font-medium">{initials}</AvatarFallback>
           </Avatar>
         </Button>
       </DropdownMenuTrigger>

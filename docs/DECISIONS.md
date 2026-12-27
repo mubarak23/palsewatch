@@ -250,6 +250,11 @@ Agreed before starting: the incident-engine stub flips DOWN/UP only after `INCID
 - **Alert assertion through the UI.** Webhook channels need https, so the test uses an email channel and checks the delivery history sheet for a SENT "Monitor down" delivery, rather than reading `alert_deliveries` directly.
 - **Assertions reload the page** until they pass, so they don't depend on SSE timing; table rows are matched by markup (`tbody tr`) because clickable rows use `role="link"`.
 - **Mobile in Chromium** with the iPhone 13 viewport, touch and user agent, so CI installs one browser.
+- **Accessibility (`a11y.spec.ts`).** axe with WCAG 2.0/2.1 A and AA tags; serious and critical violations fail. Ten app pages are scanned with real data (a monitor, a channel and an incident) in light and dark themes, plus login and register. Fixes it led to:
+  - **Light-theme colors:** `--status-up/down/pending/paused`, `--muted-foreground` and `--destructive` darkened (same hues) so small text reaches 4.5:1 on white, on `--muted` and on the status colors' own 10% tints. Dark theme already passed.
+  - **Range and incident filters** were Radix Tabs without tab panels (dangling `aria-controls`). They are now a `SegmentedControl`: `aria-pressed` buttons in a labelled group, like the monitors status filter.
+  - **Clickable table rows** were `role="link"` with an `aria-label` that didn't contain their visible text, and they hid the table's row semantics. Rows are plain rows again (mouse click on the row); a visually hidden "Open …" button in the first cell serves keyboard and screen reader users, and its click bubbles to the row.
+  - **User menu button:** named "Open user menu, EU" so the visible initials are part of its name (WCAG 2.5.3). axe ignores parenthesised text, so "(EU)" would not count.
 
 ### Part 5: CI, Docker and deployment
 
@@ -319,5 +324,5 @@ Agreed before starting: the incident-engine stub flips DOWN/UP only after `INCID
 - **No egress filtering on Render's free plan, and the worker shares a process with the API:** the SSRF guard is the only protection against internal targets. A hardened deploy runs the worker separately, in its own network with firewall egress rules.
 - **`TRUST_PROXY_HOPS=2` on Render is unmeasured:** how many `X-Forwarded-For` entries Render's proxy adds behind Vercel needs checking after the first deploy.
 - **Free-plan limits:** cold starts (about a minute) if the service sleeps; Supabase pauses projects after a week of inactivity, and its 500 MB caps how many monitors 30 days of checks can hold.
-- **Part 4 (remaining):** axe accessibility checks and a mobile pass. The Playwright suite and its CI job exist (`e2e/`); the public status page has no E2E flow yet.
+- **Part 4 (remaining):** the mobile polish pass. The Playwright suite, its axe checks and the CI job exist (`e2e/`); the public status page is scanned by axe but has no E2E flow.
 - **First real deploy not done:** the Render Blueprint, Supabase project and Vercel project need the owner's accounts.

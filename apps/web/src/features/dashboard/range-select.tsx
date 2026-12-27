@@ -1,6 +1,6 @@
 'use client';
 
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 
 export interface RangeOption<T extends string> {
   value: T;
@@ -33,14 +33,12 @@ export function RangeSelect<T extends string>({
   label?: string;
 }) {
   return (
-    <Tabs value={value} onValueChange={(v) => onChange(v as T)}>
-      <TabsList aria-label={label}>
-        {options.map((o) => (
-          <TabsTrigger key={o.value} value={o.value} className="px-3 tabular-nums">
-            {o.label}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-    </Tabs>
+    <SegmentedControl
+      value={value}
+      onChange={onChange}
+      options={options}
+      label={label}
+      itemClassName="px-3 tabular-nums"
+    />
   );
 }

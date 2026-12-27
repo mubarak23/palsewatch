@@ -10,7 +10,7 @@ import { ErrorState } from '@/components/feedback/error-state';
 import { StatusBadge } from '@/components/feedback/status-badge';
 import { DataTable } from '@/components/tables/data-table';
 import { DataTablePagination } from '@/components/tables/data-table-pagination';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import { parseEnumParam, parsePageParam, useUrlState } from '@/hooks/use-url-state';
 import { formatDateTime } from '@/lib/date';
 import { formatDuration, formatRelative } from '@/lib/format';
@@ -102,18 +102,12 @@ export function IncidentsTable() {
 
   return (
     <div className="space-y-4">
-      <Tabs
+      <SegmentedControl
+        label="Filter incidents"
         value={tab}
-        onValueChange={(v) => setParams({ status: v === 'all' ? null : v, page: null })}
-      >
-        <TabsList aria-label="Filter incidents">
-          {TABS.map((t) => (
-            <TabsTrigger key={t.value} value={t.value}>
-              {t.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+        options={TABS}
+        onChange={(v) => setParams({ status: v === 'all' ? null : v, page: null })}
+      />
 
       {incidents.isError && !incidents.data ? (
         <ErrorState

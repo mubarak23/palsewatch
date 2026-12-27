@@ -24,7 +24,7 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop',
-      testMatch: /monitoring\.spec\.ts/,
+      testMatch: /(monitoring|a11y)\.spec\.ts/,
       use: { ...devices['Desktop Chrome'] },
     },
     {

@@ -209,7 +209,7 @@ describe('DataTable', () => {
     expect(updater([{ id: 'name', desc: false }])).toEqual([{ id: 'name', desc: true }]);
   });
 
-  it('activates clickable rows by click and Enter', () => {
+  it('activates clickable rows by a row click and by their hidden open button', () => {
     const onRowClick = vi.fn();
     render(
       <DataTable
@@ -219,10 +219,12 @@ describe('DataTable', () => {
         getRowLabel={(r) => `Open ${r.name}`}
       />,
     );
-    const row = screen.getByRole('link', { name: 'Open Payment API' });
-    fireEvent.click(row);
-    fireEvent.keyDown(row, { key: 'Enter' });
+    fireEvent.click(screen.getByText('Payment API'));
+    // Keyboard users Tab to this button; Enter or Space clicks it, and the click bubbles once.
+    fireEvent.click(screen.getByRole('button', { name: 'Open Payment API' }));
     expect(onRowClick).toHaveBeenCalledTimes(2);
+    // The row keeps its table semantics.
+    expect(screen.getAllByRole('row')).toHaveLength(2);
   });
 
   it('sort param conversion round-trips', () => {

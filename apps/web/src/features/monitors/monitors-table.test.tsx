@@ -11,13 +11,15 @@ vi.mock('next/navigation', () => import('@/test/next-navigation'));
 
 beforeEach(() => resetNavigation('/monitors'));
 
-const rowFor = (name: string) => screen.findByRole('link', { name: `Open ${name}` });
+/** The table row whose hidden "Open <name>" button is in its first cell. */
+const rowFor = async (name: string) =>
+  (await screen.findByRole('button', { name: `Open ${name}` })).closest('tr')!;
 
 describe('MonitorsTable', () => {
   it('renders a row per monitor and navigates on row click', async () => {
     renderWithProviders(<MonitorsTable />);
     const row = await rowFor('Payment API');
-    expect(screen.getAllByRole('link', { name: /^Open / })).toHaveLength(8);
+    expect(screen.getAllByRole('button', { name: /^Open / })).toHaveLength(8);
     expect(within(row).getByText('https://payments.example.com/v1/health')).toBeInTheDocument();
 
     fireEvent.click(row);
@@ -35,7 +37,7 @@ describe('MonitorsTable', () => {
     expect(routerMock.replace).toHaveBeenCalled(); // search uses replace, not push
     await waitFor(() =>
       expect(
-        screen.getAllByRole('link', { name: /^Open / }).map((r) => r.getAttribute('aria-label')),
+        screen.getAllByRole('button', { name: /^Open / }).map((r) => r.getAttribute('aria-label')),
       ).toEqual(['Open Tapnob API Health']),
     );
   });
@@ -46,7 +48,7 @@ describe('MonitorsTable', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Down' }));
     expect(currentHref()).toBe('/monitors?status=DOWN');
-    await waitFor(() => expect(screen.getAllByRole('link', { name: /^Open / })).toHaveLength(1));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Open / })).toHaveLength(1));
     expect(screen.getByRole('button', { name: 'Down' })).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -72,7 +74,7 @@ describe('MonitorsTable', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
     expect(currentHref()).toBe('/monitors?page=2');
     expect(await screen.findByText('Showing 21–23 of 23')).toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: /^Open / })).toHaveLength(3);
+    expect(screen.getAllByRole('button', { name: /^Open / })).toHaveLength(3);
   });
 
   it('pauses optimistically and rolls back with a toast on a 500', async () => {
