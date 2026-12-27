@@ -29,7 +29,7 @@ export default defineConfig({
     },
     {
       name: 'mobile',
-      testMatch: /mobile\.spec\.ts/,
+      testMatch: /(mobile|layout)\.spec\.ts/,
       // iPhone 13 viewport, touch and user agent, in Chromium (the only browser CI installs).
       use: { ...devices['iPhone 13'], browserName: 'chromium' },
     },

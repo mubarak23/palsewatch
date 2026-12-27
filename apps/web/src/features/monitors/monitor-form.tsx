@@ -113,7 +113,7 @@ export function MonitorForm({ monitor }: { monitor?: MonitorDto }) {
             <CardTitle>Endpoint</CardTitle>
             <CardDescription>What to check, and how often.</CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-5 sm:grid-cols-6">
+          <CardContent className="grid grid-cols-1 gap-5 sm:grid-cols-6">
             <FormField
               control={form.control}
               name="name"

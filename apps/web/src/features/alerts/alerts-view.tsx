@@ -54,7 +54,7 @@ export function AlertsView() {
           retrying={channels.isFetching}
         />
       ) : !channels.data ? (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 3 }, (_, i) => (
             <Skeleton key={i} className="h-48 w-full" />
           ))}
@@ -68,7 +68,7 @@ export function AlertsView() {
           className="py-16"
         />
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {list.map((c) => (
             <ChannelCard
               key={c.id}

@@ -139,7 +139,7 @@ export function DataTable<TData>({
             ))
           ) : table.getRowModel().rows.length === 0 ? (
             <TableRow className="hover:bg-transparent">
-              <TableCell colSpan={visibleColumns.length} className="p-0">
+              <TableCell colSpan={visibleColumns.length} className="p-0 whitespace-normal">
                 {emptyState ?? (
                   <p className="py-10 text-center text-sm text-muted-foreground">No results.</p>
                 )}

@@ -87,7 +87,7 @@ export function ProfileForm({ name, email, onSubmit }: ProfileFormProps) {
             Email changes aren’t supported yet.
           </p>
         </div>
-        <Button type="submit" disabled={isSubmitting || !isDirty}>
+        <Button type="submit" className="w-full sm:w-auto" disabled={isSubmitting || !isDirty}>
           {isSubmitting && <Loader2 className="animate-spin" aria-hidden />}
           Save profile
         </Button>

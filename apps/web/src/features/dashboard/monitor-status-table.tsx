@@ -29,7 +29,7 @@ const columns: ColumnDef<MonitorDto, unknown>[] = [
     id: 'name',
     header: 'Monitor',
     cell: ({ row }) => (
-      <span className="block max-w-48 truncate font-medium">{row.original.name}</span>
+      <span className="block max-w-32 truncate font-medium sm:max-w-48">{row.original.name}</span>
     ),
   },
   {

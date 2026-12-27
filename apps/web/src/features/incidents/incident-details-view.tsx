@@ -35,6 +35,8 @@ const checkColumns: ColumnDef<MonitorCheckDto, unknown>[] = [
     id: 'httpStatus',
     header: 'HTTP',
     cell: ({ row }) => <span className="tabular-nums">{row.original.httpStatus ?? '—'}</span>,
+    // The error text names the status ("got 503"); phones need the room.
+    meta: { className: 'hidden sm:table-cell' },
   },
   {
     id: 'responseTimeMs',
@@ -48,7 +50,10 @@ const checkColumns: ColumnDef<MonitorCheckDto, unknown>[] = [
     id: 'error',
     header: 'Error',
     cell: ({ row }) => (
-      <span className="line-clamp-1 text-muted-foreground" title={row.original.errorMessage ?? ''}>
+      <span
+        className="block max-w-28 truncate text-muted-foreground sm:max-w-xs"
+        title={row.original.errorMessage ?? ''}
+      >
         {row.original.errorMessage ?? '—'}
       </span>
     ),
@@ -124,7 +129,7 @@ export function IncidentDetailsView({ id }: { id: string }) {
           <CardTitle className="text-base">Summary</CardTitle>
         </CardHeader>
         <CardContent>
-          <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <Field label="Monitor">
               <Link
                 href={`/monitors/${i.monitor.id}`}
@@ -155,7 +160,7 @@ export function IncidentDetailsView({ id }: { id: string }) {
         </CardContent>
       </Card>
 
-      <div className="grid gap-6 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
         <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle className="text-base">Timeline</CardTitle>

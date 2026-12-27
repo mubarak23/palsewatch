@@ -46,7 +46,7 @@ const columns: ColumnDef<MonitorDto, unknown>[] = [
     accessorKey: 'name',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Name" />,
     cell: ({ row }) => (
-      <div className="min-w-0 max-w-[16rem] sm:max-w-xs">
+      <div className="max-w-40 min-w-0 sm:max-w-xs">
         <p className="truncate font-medium">{row.original.name}</p>
         <p className="truncate font-mono text-xs text-muted-foreground" title={row.original.url}>
           {row.original.url}
